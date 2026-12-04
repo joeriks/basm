@@ -13,6 +13,11 @@ import {
   computeTerminalGeometry,
   parseWidthCommand,
 } from '../public/terminal_grid.js';
+import {
+  getAutocompleteSuggestions,
+  computeTabCompletion,
+  parseAutocompleteCommand,
+} from '../public/autocomplete.js';
 
 test('Arithmetic, precedence, scientific notation, and relational operators', async () => {
   const vm = await WasmBasicHarness.create();
@@ -516,4 +521,72 @@ test('Terminal grid geometry auto-fits font size and parses WIDTH/MARGIN command
   assert.deepEqual(parseWidthCommand('margin 132'), { isWidthCmd: true, cols: 132 });
   assert.equal(Boolean(parseWidthCommand('WIDTH 20').error), true);
   assert.equal(Boolean(parseWidthCommand('WIDTH ABC').error), true);
+});
+
+test('Autocomplete matches commands, OLD/LOAD game filenames, and computes Tab completions', () => {
+  const sampleManifest = [
+    { id: 'reverse', filename: 'reverse.bas', title: 'REVERSE', description: 'Reverse numbers' },
+    { id: 'rocket', filename: 'rocket.bas', title: 'ROCKET', description: 'Apollo landing' },
+    { id: 'rocksp', filename: 'rocksp.bas', title: 'ROCKSP', description: 'Rock scissors paper' },
+    { id: 'rockt1', filename: 'rockt1.bas', title: 'ROCKT1', description: 'Lunar landing 1' },
+    { id: 'rockt2', filename: 'rockt2.bas', title: 'ROCKT2', description: 'Lunar landing 2' },
+    { id: 'roulet', filename: 'roulet.bas', title: 'ROULET', description: 'Roulette' },
+    { id: 'rusrou', filename: 'rusrou.bas', title: 'RUSROU', description: 'Russian roulette' },
+    { id: 'hmrabi', filename: 'hmrabi.bas', title: 'HMRABI', description: 'Sumeria' },
+  ];
+
+  // OLD R matches all R* games sorted cleanly
+  const rMatches = getAutocompleteSuggestions('OLD R', sampleManifest);
+  assert.deepEqual(
+    rMatches.map((m) => m.value),
+    ['OLD REVERSE', 'OLD ROCKET', 'OLD ROCKSP', 'OLD ROCKT1', 'OLD ROCKT2', 'OLD ROULET', 'OLD RUSROU']
+  );
+
+  // OLD ROC extends to common prefix OLD ROCK via Tab, and single match completes immediately
+  const rocMatches = getAutocompleteSuggestions('OLD ROC', sampleManifest);
+  assert.deepEqual(computeTabCompletion('OLD ROC', rocMatches, 0), {
+    nextValue: 'OLD ROCK',
+    accepted: false,
+  });
+  const rocksMatches = getAutocompleteSuggestions('OLD ROCKS', sampleManifest);
+  assert.deepEqual(computeTabCompletion('OLD ROCKS', rocksMatches, 0), {
+    nextValue: 'OLD ROCKSP',
+    accepted: true,
+  });
+
+  // LOAD preserves LOAD verb
+  const loadH = getAutocompleteSuggestions('LOAD H', sampleManifest);
+  assert.deepEqual(loadH.map((m) => m.value), ['LOAD HMRABI']);
+
+  // Bare command prefixes & argument presets
+  assert.deepEqual(
+    getAutocompleteSuggestions('O', sampleManifest).map((m) => m.value),
+    ['OLD ']
+  );
+  assert.deepEqual(
+    getAutocompleteSuggestions('CA', sampleManifest).map((m) => m.value),
+    ['CATALOG', 'CAT']
+  );
+  assert.deepEqual(
+    getAutocompleteSuggestions('WI', sampleManifest).map((m) => m.value),
+    ['WIDTH ']
+  );
+  assert.deepEqual(
+    getAutocompleteSuggestions('WIDTH 7', sampleManifest).map((m) => m.value),
+    ['WIDTH 72']
+  );
+  assert.deepEqual(
+    getAutocompleteSuggestions('AUTOCOMPLETE O', sampleManifest).map((m) => m.value),
+    ['AUTOCOMPLETE ON', 'AUTOCOMPLETE OFF']
+  );
+  assert.deepEqual(getAutocompleteSuggestions('10 PRINT', sampleManifest), []);
+
+  // Command parser
+  assert.deepEqual(parseAutocompleteCommand('AUTOCOMPLETE'), { isCmd: true, enabled: null });
+  assert.deepEqual(parseAutocompleteCommand('autocomplete on'), { isCmd: true, enabled: true });
+  assert.deepEqual(parseAutocompleteCommand('AUTOCOMPLETE PÅ'), { isCmd: true, enabled: true });
+  assert.deepEqual(parseAutocompleteCommand('autocomplete off'), { isCmd: true, enabled: false });
+  assert.deepEqual(parseAutocompleteCommand('AUTOCOMPLETE AV'), { isCmd: true, enabled: false });
+  assert.equal(Boolean(parseAutocompleteCommand('AUTOCOMPLETE MAYBE').error), true);
+  assert.deepEqual(parseAutocompleteCommand('RUN'), { isCmd: false });
 });

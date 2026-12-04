@@ -57,6 +57,7 @@
         <button id="btnFontDown" class="btn btn-icon" type="button" title="Mindre text">A-</button>
         <button id="btnFontUp" class="btn btn-icon" type="button" title="Större text">A+</button>
         <button id="btnFontAuto" class="btn btn-toggle active" type="button" title="Anpassa textstorlek automatiskt så att alla kolumner ryms utan radbrytning">Auto</button>
+        <button id="btnAutocomplete" class="btn btn-toggle" type="button" title="Aktivera eller stäng av autocomplete för kommandon och filnamn (Tab)">Aktivera autocomplete</button>
         <button id="btnCrt" class="btn btn-toggle active" type="button" title="CRT-skannlinjer av/på">CRT</button>
         <button id="btnSound" class="btn btn-toggle active" type="button" title="Ljudsignal (CHR$(7)) av/på">Ljud</button>
         <button id="btnFullscreen" class="btn btn-accent" type="button" title="Helskärm (Alt+Enter / F11)">
@@ -70,9 +71,10 @@
       <div class="crt-overlay" aria-hidden="true"></div>
       <div id="terminalScroll" class="terminal-scroll">
         <div id="terminalScreen" class="terminal-screen">
-          <span id="terminalOutput"></span><span id="promptLine"><span id="inputBefore"></span><span id="cursorBlock" class="cursor-block"></span><span id="inputAfter"></span></span>
+          <span id="terminalOutput"></span><span id="promptLine"><span id="inputBefore"></span><span id="cursorBlock" class="cursor-block"></span><span id="inputAfter"></span><span id="autocompleteGhost" class="autocomplete-ghost" aria-hidden="true"></span></span>
         </div>
       </div>
+      <div id="autocompleteBox" class="autocomplete-box hidden" role="listbox" aria-label="Förslag för autocomplete"></div>
       <!-- Hidden mobile/IME input helper so touch & dead-key layouts also work -->
       <textarea id="mobileInput" class="sr-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true"></textarea>
     </main>

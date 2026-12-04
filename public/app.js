@@ -10,6 +10,11 @@ import {
   computeTerminalGeometry,
   parseWidthCommand,
 } from './terminal_grid.js';
+import {
+  getAutocompleteSuggestions,
+  computeTabCompletion,
+  parseAutocompleteCommand,
+} from './autocomplete.js';
 
 const STATUS = {
   IDLE: 0,
@@ -91,6 +96,10 @@ class BasicTerminalApp {
     this.fontAuto = localStorage.getItem('basic_font_auto') !== 'off';
     this.fontSize = Number(localStorage.getItem('basic_font_size') || 16);
     this.fallbackFullscreen = false;
+    this.autocompleteEnabled = localStorage.getItem('basic_autocomplete') === 'on';
+    this.acSuggestions = [];
+    this.acIndex = 0;
+    this.acDismissed = false;
 
     this.bindDom();
     this.applySavedPrefs();
@@ -110,6 +119,8 @@ class BasicTerminalApp {
     this.inputBeforeEl = document.getElementById('inputBefore');
     this.cursorBlockEl = document.getElementById('cursorBlock');
     this.inputAfterEl = document.getElementById('inputAfter');
+    this.autocompleteGhostEl = document.getElementById('autocompleteGhost');
+    this.autocompleteBoxEl = document.getElementById('autocompleteBox');
     this.mobileInputEl = document.getElementById('mobileInput');
 
     this.btnLibrary = document.getElementById('btnLibrary');
@@ -122,6 +133,7 @@ class BasicTerminalApp {
     this.btnFontDown = document.getElementById('btnFontDown');
     this.btnFontUp = document.getElementById('btnFontUp');
     this.btnFontAuto = document.getElementById('btnFontAuto');
+    this.btnAutocomplete = document.getElementById('btnAutocomplete');
     this.btnCrt = document.getElementById('btnCrt');
     this.btnSound = document.getElementById('btnSound');
     this.btnFullscreen = document.getElementById('btnFullscreen');
@@ -158,7 +170,22 @@ class BasicTerminalApp {
 
     this.setTermColsSelectValue(this.termCols);
     this.btnFontAuto.classList.toggle('active', this.fontAuto);
+    this.setAutocompleteEnabled(this.autocompleteEnabled);
     this.setFontSize(this.fontSize);
+  }
+
+  setAutocompleteEnabled(enabled) {
+    this.autocompleteEnabled = Boolean(enabled);
+    localStorage.setItem('basic_autocomplete', this.autocompleteEnabled ? 'on' : 'off');
+    if (this.btnAutocomplete) {
+      this.btnAutocomplete.classList.toggle('active', this.autocompleteEnabled);
+      this.btnAutocomplete.textContent = this.autocompleteEnabled
+        ? 'Autocomplete: PÅ'
+        : 'Aktivera autocomplete';
+    }
+    this.acDismissed = false;
+    this.acIndex = 0;
+    this.renderInputLine();
   }
 
   measureCharWidthRatio() {
@@ -362,14 +389,110 @@ class BasicTerminalApp {
   renderInputLine() {
     const active = this.promptVisible || (this.wasm && this.wasm.getStatus() === STATUS.NEED_INPUT);
     this.promptLineEl.style.display = active ? 'inline' : 'none';
-    if (!active) return;
+    if (!active) {
+      this.updateAutocomplete();
+      return;
+    }
     const before = this.inputLine.slice(0, this.cursorPos);
     const under = this.cursorPos < this.inputLine.length ? this.inputLine[this.cursorPos] : '\u00a0';
     const after = this.cursorPos < this.inputLine.length ? this.inputLine.slice(this.cursorPos + 1) : '';
     this.inputBeforeEl.textContent = before;
     this.cursorBlockEl.textContent = under;
     this.inputAfterEl.textContent = after;
+    this.updateAutocomplete();
     this.scrollToBottom();
+  }
+
+  updateAutocomplete() {
+    if (!this.autocompleteGhostEl || !this.autocompleteBoxEl) return;
+    const isPromptRepl =
+      this.autocompleteEnabled &&
+      this.promptVisible &&
+      (!this.wasm || this.wasm.getStatus() !== STATUS.NEED_INPUT) &&
+      !this.acDismissed;
+
+    this.acSuggestions = isPromptRepl
+      ? getAutocompleteSuggestions(this.inputLine, this.manifest)
+      : [];
+
+    if (this.acIndex >= this.acSuggestions.length) {
+      this.acIndex = 0;
+    }
+    if (this.acIndex < 0) {
+      this.acIndex = 0;
+    }
+
+    const activeSug = this.acSuggestions[this.acIndex] || null;
+    if (
+      activeSug &&
+      this.cursorPos === this.inputLine.length &&
+      this.inputLine.length > 0 &&
+      activeSug.value.toUpperCase().startsWith(this.inputLine.toUpperCase()) &&
+      activeSug.value.length > this.inputLine.length
+    ) {
+      this.autocompleteGhostEl.textContent = activeSug.value.slice(this.inputLine.length);
+    } else {
+      this.autocompleteGhostEl.textContent = '';
+    }
+
+    if (this.acSuggestions.length === 0) {
+      this.autocompleteBoxEl.classList.add('hidden');
+      this.autocompleteBoxEl.innerHTML = '';
+      return;
+    }
+
+    this.autocompleteBoxEl.classList.remove('hidden');
+    this.autocompleteBoxEl.innerHTML = '';
+
+    const listEl = document.createElement('div');
+    listEl.className = 'autocomplete-items';
+
+    const maxVisible = 8;
+    const start = Math.max(0, Math.min(this.acIndex - 3, this.acSuggestions.length - maxVisible));
+    const end = Math.min(this.acSuggestions.length, start + maxVisible);
+
+    for (let i = start; i < end; i++) {
+      const sug = this.acSuggestions[i];
+      const itemBtn = document.createElement('button');
+      itemBtn.type = 'button';
+      itemBtn.className = 'autocomplete-item' + (i === this.acIndex ? ' active' : '');
+      itemBtn.setAttribute('role', 'option');
+      itemBtn.setAttribute('aria-selected', String(i === this.acIndex));
+
+      const labelEl = document.createElement('span');
+      labelEl.className = 'autocomplete-item-label';
+      labelEl.textContent = sug.label;
+
+      const detailEl = document.createElement('span');
+      detailEl.className = 'autocomplete-item-detail';
+      detailEl.textContent = sug.detail || '';
+
+      itemBtn.appendChild(labelEl);
+      itemBtn.appendChild(detailEl);
+      itemBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        this.applyAutocompleteValue(sug.value);
+      });
+      listEl.appendChild(itemBtn);
+    }
+
+    const hintEl = document.createElement('div');
+    hintEl.className = 'autocomplete-hint';
+    const totalSuffix =
+      this.acSuggestions.length > maxVisible ? ` · ${this.acSuggestions.length} träffar` : '';
+    hintEl.textContent = `Tab: komplettera · ↑/↓: välj · →: acceptera · Esc: stäng${totalSuffix}`;
+
+    this.autocompleteBoxEl.appendChild(listEl);
+    this.autocompleteBoxEl.appendChild(hintEl);
+  }
+
+  applyAutocompleteValue(val) {
+    this.inputLine = val;
+    this.cursorPos = val.length;
+    this.acDismissed = false;
+    this.acIndex = 0;
+    this.renderInputLine();
+    this.stageEl.focus();
   }
 
   showReadyPrompt() {
@@ -613,6 +736,23 @@ class BasicTerminalApp {
       })
     ) {
       this.notifyEditLocked(true);
+      return;
+    }
+
+    const acCmd = parseAutocompleteCommand(trimmed);
+    if (acCmd.isCmd) {
+      if (acCmd.error) {
+        this.appendOutput(`${acCmd.error}\n`);
+      } else {
+        const nextState = acCmd.enabled === null ? !this.autocompleteEnabled : acCmd.enabled;
+        this.setAutocompleteEnabled(nextState);
+        this.appendOutput(
+          nextState
+            ? 'AUTOCOMPLETE AKTIVERAD (ANVÄND TAB FÖR KOMPLETTERING)\n'
+            : 'AUTOCOMPLETE AVSTÄNGD\n'
+        );
+      }
+      this.showReadyPrompt();
       return;
     }
 
@@ -975,6 +1115,13 @@ class BasicTerminalApp {
         }
       }
       if (e.key === 'Escape') {
+        if (this.autocompleteBoxEl && !this.autocompleteBoxEl.classList.contains('hidden')) {
+          e.preventDefault();
+          this.acDismissed = true;
+          this.updateAutocomplete();
+          this.stageEl.focus();
+          return;
+        }
         if (this.libraryDrawer.classList.contains('open') || this.editorDrawer.classList.contains('open')) {
           this.closeAllDrawers();
           this.stageEl.focus();
@@ -1011,13 +1158,36 @@ class BasicTerminalApp {
       const active = this.promptVisible || (this.wasm && this.wasm.getStatus() === STATUS.NEED_INPUT);
       if (!active) return;
 
+      if (e.key === 'Tab') {
+        if (this.autocompleteEnabled && this.promptVisible) {
+          e.preventDefault();
+          if (this.acDismissed) {
+            this.acDismissed = false;
+            this.updateAutocomplete();
+          }
+          if (this.acSuggestions.length > 0) {
+            if (e.shiftKey) {
+              this.acIndex = (this.acIndex - 1 + this.acSuggestions.length) % this.acSuggestions.length;
+              this.updateAutocomplete();
+            } else {
+              const res = computeTabCompletion(this.inputLine, this.acSuggestions, this.acIndex);
+              if (res.nextValue) {
+                this.applyAutocompleteValue(res.nextValue);
+              }
+            }
+          }
+        }
+        return;
+      }
       if (e.key === 'Enter') {
         e.preventDefault();
+        this.acDismissed = false;
         this.submitLine(this.inputLine);
         return;
       }
       if (e.key === 'Backspace') {
         e.preventDefault();
+        this.acDismissed = false;
         if (this.cursorPos > 0) {
           this.inputLine =
             this.inputLine.slice(0, this.cursorPos - 1) +
@@ -1029,6 +1199,7 @@ class BasicTerminalApp {
       }
       if (e.key === 'Delete') {
         e.preventDefault();
+        this.acDismissed = false;
         if (this.cursorPos < this.inputLine.length) {
           this.inputLine =
             this.inputLine.slice(0, this.cursorPos) +
@@ -1047,6 +1218,16 @@ class BasicTerminalApp {
       }
       if (e.key === 'ArrowRight') {
         e.preventDefault();
+        if (
+          this.cursorPos === this.inputLine.length &&
+          this.autocompleteEnabled &&
+          this.promptVisible &&
+          !this.acDismissed &&
+          this.acSuggestions.length > 0
+        ) {
+          this.applyAutocompleteValue(this.acSuggestions[this.acIndex].value);
+          return;
+        }
         if (this.cursorPos < this.inputLine.length) {
           this.cursorPos++;
           this.renderInputLine();
@@ -1067,6 +1248,16 @@ class BasicTerminalApp {
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
+        if (
+          this.autocompleteEnabled &&
+          this.promptVisible &&
+          !this.acDismissed &&
+          this.acSuggestions.length > 0
+        ) {
+          this.acIndex = (this.acIndex - 1 + this.acSuggestions.length) % this.acSuggestions.length;
+          this.updateAutocomplete();
+          return;
+        }
         if (this.promptVisible && this.history.length > 0) {
           if (this.historyIdx > 0) this.historyIdx--;
           else this.historyIdx = 0;
@@ -1078,6 +1269,16 @@ class BasicTerminalApp {
       }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
+        if (
+          this.autocompleteEnabled &&
+          this.promptVisible &&
+          !this.acDismissed &&
+          this.acSuggestions.length > 0
+        ) {
+          this.acIndex = (this.acIndex + 1) % this.acSuggestions.length;
+          this.updateAutocomplete();
+          return;
+        }
         if (this.promptVisible && this.history.length > 0) {
           if (this.historyIdx < this.history.length - 1) {
             this.historyIdx++;
@@ -1094,6 +1295,7 @@ class BasicTerminalApp {
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
         e.preventDefault();
+        this.acDismissed = false;
         this.inputLine =
           this.inputLine.slice(0, this.cursorPos) +
           e.key +
@@ -1239,6 +1441,10 @@ class BasicTerminalApp {
       localStorage.setItem('basic_font_auto', this.fontAuto ? 'on' : 'off');
       this.btnFontAuto.classList.toggle('active', this.fontAuto);
       this.syncTerminalGeometry();
+      this.stageEl.focus();
+    });
+    this.btnAutocomplete.addEventListener('click', () => {
+      this.setAutocompleteEnabled(!this.autocompleteEnabled);
       this.stageEl.focus();
     });
     this.btnCrt.addEventListener('click', () => {
