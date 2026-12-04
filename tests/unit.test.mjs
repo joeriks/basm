@@ -1,0 +1,519 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { WasmBasicHarness, STATUS } from './harness.mjs';
+import {
+  isProgramEditCommand,
+  isFullscreenActive,
+  canEditProgram,
+  shouldBlockTerminalSubmission,
+  shouldBlockTerminalPaste,
+} from '../public/edit_guard.js';
+import {
+  clampTermCols,
+  computeTerminalGeometry,
+  parseWidthCommand,
+} from '../public/terminal_grid.js';
+
+test('Arithmetic, precedence, scientific notation, and relational operators', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(`
+10 PRINT -2^2; 2^-3; 2**3; 1.5E2; .5
+20 A=B=0: C,D=7
+30 PRINT A; B; C; D
+40 PRINT (3=3); (3#4); (3<>3); (4>2 AND 5>=5); (2 MIN 9); (2 MAX 9)
+50 END
+`);
+  assert.equal(res.status, STATUS.HALTED);
+  assert.match(res.output, /-4\s+0\.125\s+8\s+150\s+0\.5/);
+  assert.match(res.output, /0\s+0\s+7\s+7/);
+  assert.match(res.output, /-1\s+-1\s+0\s+-1\s+2\s+9/);
+});
+
+test('PRINT zones, TAB, SPC, SPA, LIN, and backslash/ampersand DEC syntax', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(`
+10 &"HI";\\&"THERE";:PRINT "A","B"
+20 PRINT TAB(5);"X";TAB(10);"Y"
+30 PRINT "1";SPC(3);"2";SPA(2);"3"
+40 PRINT "TOP":PRINT LIN(2);"BOT"
+50 END
+`);
+  assert.equal(res.status, STATUS.HALTED);
+  const lines = res.output.split('\n');
+  assert.equal(lines[0], 'HITHEREA      B');
+  assert.equal(lines[1], '     X    Y');
+  assert.equal(lines[2], '1   2  3');
+  assert.equal(lines[3], 'TOP');
+  assert.equal(lines[4], '');
+  assert.equal(lines[5], '');
+  assert.equal(lines[6], 'BOT');
+});
+
+test('PRINT USING and IMAGE line templates', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(`
+10 PRINT USING "###.##", 12.345
+20 PRINT USING "YOU'RE BEHIND $**##,.##", 123.4
+30 PRINT USING "'LLLL 'RRRR 'CCCC", "AB", "CD", "EF"
+40 PRINT USING "\\   \\ ! &", "HELLO", "WORLD", "ALL"
+50 PRINT USING 100, 7, "RED", "BLUE"
+60 END
+100 IMAGE ## ! \\   \\
+`);
+  assert.equal(res.status, STATUS.HALTED);
+  const lines = res.output.replace(/\n$/, '').split('\n');
+  assert.equal(lines[0], ' 12.35');
+  assert.equal(lines[1], "YOU'RE BEHIND $*123.40");
+  assert.equal(lines[2], 'AB       CD  EF  ');
+  assert.equal(lines[3], 'HELLO W ALL');
+  assert.equal(lines[4], ' 7 R BLUE ');
+});
+
+test('PRINT USING overflow and colon image line', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(`
+10 PRINT USING "###", 12345
+20 PRINT USING 100, 4, 5
+30 END
+100 : # / #
+`);
+  assert.equal(res.status, STATUS.HALTED);
+  const lines = res.output.trim().split('\n');
+  assert.equal(lines[0], '%12345');
+  assert.equal(lines[1], ' 4 / 5');
+});
+
+test('MAT matrix operations, DET, INV, TRN, MAT READ, MAT INPUT, NUM', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(
+    `
+10 DIM A(2,2), B(2,2), C(2,2), V(5)
+20 DATA 4, 7, 2, 6
+30 MAT READ A
+40 MAT B = INV(A)
+50 PRINT INT(DET*100+.5)/100
+60 MAT C = A * B
+70 PRINT INT(C(1,1)*1000+.5)/1000; INT(C(1,2)*1000+.5)/1000; INT(C(2,2)*1000+.5)/1000
+80 MAT C = TRN(A)
+90 PRINT C(1,2); C(2,1)
+100 MAT B = CON(2,2): MAT B = (3) * B
+110 PRINT B(2,2)
+120 MAT INPUT V
+130 PRINT NUM; V(1); V(3)
+140 END
+`,
+    ['10,20,30']
+  );
+  assert.equal(res.status, STATUS.HALTED);
+  assert.match(res.output, /\b10\b/);
+  assert.match(res.output, /1\s+0\s+1/);
+  assert.match(res.output, /2\s+7/);
+  assert.match(res.output, /\b3\b/);
+  assert.match(res.output, /3\s+10\s+30/);
+});
+
+test('CHANGE string <-> ASCII array conversion', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(`
+10 A$ = "ABC"
+20 CHANGE A$ TO A
+30 PRINT A(0); A(1); A(2); A(3)
+40 A(1) = 90
+50 CHANGE A TO B$
+60 PRINT B$
+70 END
+`);
+  assert.equal(res.status, STATUS.HALTED);
+  assert.match(res.output, /3\s+65\s+66\s+67/);
+  assert.match(res.output, /ZBC/);
+});
+
+test('DEC RIGHT/RIGHT$, NUM$, MID$ assignment, INSTR, POS, HP A$[i,j], ASC(SOH)', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(`
+10 P$ = "\\AFISH"
+20 PRINT RIGHT$(P$, 3)
+30 X$ = NUM$(5)
+40 PRINT "["; MID$(X$, 2, LEN(X$)-2); "]"
+50 S$ = "HELLO"
+60 MID$(S$, 2, 2) = "AI"
+70 PRINT S$
+80 PRINT INSTR(1, "ABCD", "C"); POS("ABCD", "B", 1)
+90 A$ = "ABCDEF": PRINT A$[2,4]
+100 PRINT ASC(SOH); ASC(A)
+110 END
+`);
+  assert.equal(res.status, STATUS.HALTED);
+  const lines = res.output.trim().split('\n');
+  assert.equal(lines[0], 'FISH');
+  assert.equal(lines[1], '[5]');
+  assert.equal(lines[2], 'HAILO');
+  assert.match(lines[3], /3\s+2/);
+  assert.equal(lines[4], 'BCD');
+  assert.match(lines[5], /1\s+65/);
+});
+
+test('Single-line and multi-line DEF FN with INPUT inside DEF FN', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(
+    `
+10 DEF FNS(X) = X*X + 1
+20 PRINT FNS(4)
+30 R = FNASK("ENTER YES")
+40 PRINT "GOT="; R
+50 END
+100 DEF FNASK(P$)
+110 PRINT P$;: INPUT A$
+120 IF LEFT$(A$,1)="Y" THEN FNASK = 42 ELSE FNASK = 99
+130 FNEND
+`,
+    ['YES']
+  );
+  assert.equal(res.status, STATUS.HALTED);
+  assert.match(res.output, /17/);
+  assert.match(res.output, /GOT=\s*42/);
+});
+
+test('FOR/NEXT, zero-trip, nested, GOTO OF, ON GOSUB, and resumable statement modifiers', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(
+    `
+10 S=0: FOR I=1 TO 0: S=999: NEXT I: PRINT "ZERO=";S
+20 FOR I=1 TO 3: FOR J=1 TO 2: PRINT I*10+J;: NEXT J, I: PRINT
+30 INPUT X(I) FOR I=1 TO 3
+40 PRINT X(I); IF X(I)>10 FOR I=1 TO 3
+50 PRINT
+60 K=2: GOTO K OF 100, 110
+100 PRINT "BAD": END
+110 PRINT "OK" UNLESS K<>2
+120 END
+`,
+    ['5', '20', '30']
+  );
+  assert.equal(res.status, STATUS.HALTED);
+  assert.match(res.output, /ZERO=\s*0/);
+  assert.match(res.output, /11\s+12\s+21\s+22\s+31\s+32/);
+  assert.match(res.output, /20\s+30/);
+  assert.match(res.output, /OK/);
+});
+
+test('INPUT multi-value, continuation ??, bad number ?REDO FROM START, LINPUT, and #Y', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(
+    `
+10 INPUT "TWO"; A, B
+20 PRINT A+B
+30 LINPUT N$
+40 PRINT N$(0); N$(1); N$(2)
+50 INPUT $K
+60 PRINT K=#Y
+70 END
+`,
+    ['notnum', '10', '25', 'JONASW', 'Y']
+  );
+  assert.equal(res.status, STATUS.HALTED);
+  assert.match(res.output, /\?REDO FROM START/);
+  assert.match(res.output, /\?\?/);
+  assert.match(res.output, /35/);
+  assert.match(res.output, /6\s*JONASW/);
+  assert.match(res.output, /-1/);
+});
+
+test('STOP + CONT, ON ERROR GOTO + RESUME, VFS OPEN/PRINT#/INPUT#/IF END#/RECORD/GET/PUT', async () => {
+  const vm = await WasmBasicHarness.create();
+  vm.loadProgram(`
+10 OPEN "TEST.DAT" FOR OUTPUT AS FILE #1
+20 PRINT #1, "ALPHA"
+30 PRINT #1, "BETA"
+40 CLOSE #1
+50 OPEN "TEST.DAT" FOR INPUT AS FILE #2
+60 IF END #2 THEN 100
+70 INPUT #2, S$
+80 PRINT S$
+90 GOTO 70
+100 CLOSE #2
+110 RECORD V: OPEN 8, "SCORES"
+120 V=77: PUT 8, 110, 3
+130 V=0: GET 8, 110, 3: PRINT "REC="; V
+140 STOP
+150 PRINT "RESUMED"
+160 END
+`);
+  let st = vm.exports.startRun(-1);
+  while (st === STATUS.RUNNING) st = vm.exports.step(1000);
+  let out = vm.drainOut();
+  assert.equal(st, STATUS.STOPPED, `Unexpected status ${st}, output: ${out}`);
+  assert.match(out, /ALPHA\nBETA\nREC=\s*77/);
+  assert.match(out, /STOP AT LINE 140/);
+
+  st = vm.exports.contRun();
+  while (st === STATUS.RUNNING) st = vm.exports.step(1000);
+  out = vm.drainOut();
+  assert.equal(st, STATUS.HALTED);
+  assert.match(out, /RESUMED/);
+});
+
+test('REPL commands: line editing, LIST, RUN, NEW, immediate statements', async () => {
+  const vm = await WasmBasicHarness.create();
+  vm.evalLine('10 PRINT "ONE"');
+  vm.evalLine('20 PRINT "TWO"');
+  vm.evalLine('15 PRINT "MID"');
+  vm.evalLine('20'); // delete line 20
+  const listed = vm.evalLine('LIST');
+  assert.equal(listed.out.trim(), '10 PRINT "ONE"\n15 PRINT "MID"');
+
+  let r = vm.evalLine('RUN');
+  while (r.status === STATUS.RUNNING) {
+    r.status = vm.exports.step(1000);
+    r.out += vm.drainOut();
+  }
+  assert.equal(r.out.trim(), 'ONE\nMID');
+
+  const imm = vm.evalLine('PRINT 6*7');
+  assert.equal(imm.out.trim(), '42');
+});
+
+test('Fullscreen edit guard blocks program editing outside fullscreen and allows gameplay INPUT', () => {
+  assert.equal(isProgramEditCommand('10 PRINT "HI"'), true);
+  assert.equal(isProgramEditCommand('  10'), true);
+  assert.equal(isProgramEditCommand('NEW'), true);
+  assert.equal(isProgramEditCommand('scratch'), true);
+  assert.equal(isProgramEditCommand('DELETE 10-50'), true);
+  assert.equal(isProgramEditCommand('DEL 20'), true);
+  assert.equal(isProgramEditCommand('DELETE10'), true);
+
+  assert.equal(isProgramEditCommand('RUN'), false);
+  assert.equal(isProgramEditCommand('LIST'), false);
+  assert.equal(isProgramEditCommand('CATALOG'), false);
+  assert.equal(isProgramEditCommand('OLD HAMURABI'), false);
+  assert.equal(isProgramEditCommand('PRINT 2+2'), false);
+  assert.equal(isProgramEditCommand('CLS'), false);
+  assert.equal(isProgramEditCommand('HELP'), false);
+  assert.equal(isProgramEditCommand('CONT'), false);
+  assert.equal(isProgramEditCommand('DELIVERY'), false);
+
+  assert.equal(canEditProgram(false), false);
+  assert.equal(canEditProgram(true), true);
+
+  assert.equal(
+    shouldBlockTerminalSubmission({
+      status: STATUS.IDLE,
+      needInputStatus: STATUS.NEED_INPUT,
+      line: '10 PRINT "HI"',
+      isFullscreen: false,
+    }),
+    true
+  );
+  assert.equal(
+    shouldBlockTerminalSubmission({
+      status: STATUS.IDLE,
+      needInputStatus: STATUS.NEED_INPUT,
+      line: 'NEW',
+      isFullscreen: false,
+    }),
+    true
+  );
+  assert.equal(
+    shouldBlockTerminalSubmission({
+      status: STATUS.IDLE,
+      needInputStatus: STATUS.NEED_INPUT,
+      line: 'RUN',
+      isFullscreen: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldBlockTerminalSubmission({
+      status: STATUS.NEED_INPUT,
+      needInputStatus: STATUS.NEED_INPUT,
+      line: '10',
+      isFullscreen: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldBlockTerminalSubmission({
+      status: STATUS.NEED_INPUT,
+      needInputStatus: STATUS.NEED_INPUT,
+      line: '5,3',
+      isFullscreen: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldBlockTerminalSubmission({
+      status: STATUS.IDLE,
+      needInputStatus: STATUS.NEED_INPUT,
+      line: '10 PRINT "HI"',
+      isFullscreen: true,
+    }),
+    false
+  );
+
+  assert.equal(
+    shouldBlockTerminalPaste({
+      status: STATUS.IDLE,
+      needInputStatus: STATUS.NEED_INPUT,
+      text: 'LIST\n10 PRINT 1\nRUN',
+      isFullscreen: false,
+    }),
+    true
+  );
+  assert.equal(
+    shouldBlockTerminalPaste({
+      status: STATUS.IDLE,
+      needInputStatus: STATUS.NEED_INPUT,
+      text: '10 PRINT 1',
+      isFullscreen: false,
+    }),
+    true
+  );
+  assert.equal(
+    shouldBlockTerminalPaste({
+      status: STATUS.IDLE,
+      needInputStatus: STATUS.NEED_INPUT,
+      text: 'LIST\nRUN',
+      isFullscreen: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldBlockTerminalPaste({
+      status: STATUS.NEED_INPUT,
+      needInputStatus: STATUS.NEED_INPUT,
+      text: '10',
+      isFullscreen: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldBlockTerminalPaste({
+      status: STATUS.IDLE,
+      needInputStatus: STATUS.NEED_INPUT,
+      text: '10 PRINT 1\n20 END',
+      isFullscreen: true,
+    }),
+    false
+  );
+
+  assert.equal(isFullscreenActive({}, {}), false);
+  assert.equal(isFullscreenActive({}, {}, true), true);
+  assert.equal(isFullscreenActive({ fullscreenElement: {} }, {}), true);
+  assert.equal(isFullscreenActive({ webkitFullscreenElement: {} }, {}), true);
+  assert.equal(isFullscreenActive({ mozFullScreenElement: {} }, {}), true);
+  assert.equal(isFullscreenActive({ msFullscreenElement: {} }, {}), true);
+  assert.equal(
+    isFullscreenActive(
+      {},
+      { matchMedia: (q) => ({ matches: q === '(display-mode: fullscreen)' }) }
+    ),
+    true
+  );
+  assert.equal(
+    isFullscreenActive(
+      {},
+      { innerWidth: 1920, innerHeight: 1080, screen: { width: 1920, height: 1080 } }
+    ),
+    true
+  );
+  assert.equal(
+    isFullscreenActive(
+      {},
+      { innerWidth: 1920, innerHeight: 940, screen: { width: 1920, height: 1080 } }
+    ),
+    false
+  );
+});
+
+test('WASM terminal width wrapping, print zones, and TAB clamping', async () => {
+  const vm = await WasmBasicHarness.create();
+  assert.equal(vm.exports.getTerminalCols(), 80);
+  assert.equal(vm.exports.getTerminalRows(), 24);
+
+  vm.exports.setTerminalSize(72, 24);
+  assert.equal(vm.exports.getTerminalCols(), 72);
+  assert.equal(vm.exports.getTerminalRows(), 24);
+
+  // Continuous string longer than 72 chars wraps at exact column 72
+  const wrapRes = vm.runProgram(`
+10 FOR I=1 TO 75: PRINT "X";: NEXT I
+20 PRINT: P0=POS(0): PRINT "POS="; P0
+30 FOR I=1 TO 73: PRINT "Y";: NEXT I
+40 P1=POS(0): PRINT ":POS="; P1
+50 END
+`);
+  assert.equal(wrapRes.status, STATUS.HALTED);
+  const wrapLines = wrapRes.output.split('\n');
+  assert.equal(wrapLines[0], 'X'.repeat(72));
+  assert.equal(wrapLines[1], 'XXX');
+  assert.equal(wrapLines[2], 'POS= 0 ');
+  assert.equal(wrapLines[3], 'Y'.repeat(72));
+  assert.equal(wrapLines[4], 'Y:POS= 1 ');
+
+  // TAB beyond termCols stays on the current line at termCols - 1 (keeps plots aligned)
+  vm.exports.setTerminalSize(72, 24);
+  const tabRes = vm.runProgram(`
+10 PRINT TAB(80);"*"
+20 END
+`);
+  assert.equal(tabRes.status, STATUS.HALTED);
+  const tabLine = tabRes.output.split('\n')[0];
+  assert.equal(tabLine.length, 72);
+  assert.equal(tabLine, ' '.repeat(71) + '*');
+
+  // Print zones adapt to 132-col wide teleprinter vs 72-col
+  vm.exports.setTerminalSize(132, 24);
+  const wideZoneRes = vm.runProgram(`
+10 PRINT "A","B","C","D","E","F","G"
+20 END
+`);
+  assert.equal(wideZoneRes.status, STATUS.HALTED);
+  const wideLines = wideZoneRes.output.trimEnd().split('\n');
+  assert.equal(wideLines.length, 1);
+  assert.equal(wideLines[0].includes('G'), true);
+});
+
+test('Terminal grid geometry auto-fits font size and parses WIDTH/MARGIN commands', () => {
+  assert.equal(clampTermCols(30), 40);
+  assert.equal(clampTermCols(72), 72);
+  assert.equal(clampTermCols(200), 132);
+  assert.equal(clampTermCols('abc'), 80);
+
+  // Narrow viewport auto-shrinks font so all 80 columns fit without horizontal overflow
+  const narrow = computeTerminalGeometry({
+    viewportWidth: 640,
+    viewportHeight: 480,
+    cols: 80,
+  });
+  assert.equal(narrow.cols, 80);
+  assert.equal(narrow.overflowsWidth, false);
+  assert.equal(narrow.visibleCols >= 80, true);
+  assert.equal(narrow.fontSize < 16, true);
+
+  // Fullscreen 1920x1080 fits 132 columns comfortably at readable scale with >=24 rows
+  const wide = computeTerminalGeometry({
+    viewportWidth: 1920,
+    viewportHeight: 1080,
+    cols: 132,
+  });
+  assert.equal(wide.cols, 132);
+  assert.equal(wide.overflowsWidth, false);
+  assert.equal(wide.rows >= 24, true);
+
+  // Large manual font size reports horizontal overflow cleanly
+  const manual = computeTerminalGeometry({
+    viewportWidth: 800,
+    viewportHeight: 600,
+    cols: 132,
+    manualFontPx: 24,
+  });
+  assert.equal(manual.fontSize, 24);
+  assert.equal(manual.overflowsWidth, true);
+
+  assert.deepEqual(parseWidthCommand('LIST'), { isWidthCmd: false });
+  assert.deepEqual(parseWidthCommand('WIDTH'), { isWidthCmd: true, cols: null });
+  assert.deepEqual(parseWidthCommand('WIDTH 72'), { isWidthCmd: true, cols: 72 });
+  assert.deepEqual(parseWidthCommand('margin 132'), { isWidthCmd: true, cols: 132 });
+  assert.equal(Boolean(parseWidthCommand('WIDTH 20').error), true);
+  assert.equal(Boolean(parseWidthCommand('WIDTH ABC').error), true);
+});

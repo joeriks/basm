@@ -1,0 +1,17 @@
+{
+  "targets": {
+    "release": {
+      "outFile": "public/basic.wasm",
+      "optimizeLevel": 2,
+      "shrinkLevel": 0,
+      "converge": true,
+      "runtime": "incremental",
+      "initialMemory": 16,
+      "maximumMemory": 1024,
+      "exportMemory": true
+    }
+  },
+  "options": {
+    "bindings": "raw"
+  }
+}

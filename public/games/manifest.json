@@ -1,0 +1,1082 @@
+[
+  {
+    "id": "1check",
+    "filename": "1check.bas",
+    "title": "1CHECK",
+    "description": "Challenging game to remove checkers from a board",
+    "page": 163,
+    "dialect": "unknown, uses USING",
+    "lines": 85,
+    "bytes": 2128
+  },
+  {
+    "id": "23mtch",
+    "filename": "23mtch.bas",
+    "title": "23MTCH",
+    "description": "Game of 23 matches—try not to take the last one",
+    "page": 226,
+    "dialect": "DEC BASIC",
+    "lines": 44,
+    "bytes": 1255
+  },
+  {
+    "id": "3dplot",
+    "filename": "3dplot.bas",
+    "title": "3D PLOT",
+    "description": "Plots families of curves—looks 3-dimensional",
+    "page": 216,
+    "dialect": "generic",
+    "lines": 14,
+    "bytes": 273
+  },
+  {
+    "id": "aceydu",
+    "filename": "aceydu.bas",
+    "title": "ACEYDU",
+    "description": "Play acey-ducey with the computer",
+    "page": 13,
+    "dialect": "BASIC-PLUS",
+    "lines": 94,
+    "bytes": 2244
+  },
+  {
+    "id": "amazin",
+    "filename": "amazin.bas",
+    "title": "AMAZIN",
+    "description": "Computer constructs a maze",
+    "page": 15,
+    "dialect": "BASIC-PLUS",
+    "lines": 189,
+    "bytes": 3706
+  },
+  {
+    "id": "animal",
+    "filename": "animal.bas",
+    "title": "ANIMAL",
+    "description": "Computer guesses animals and learns new ones from you",
+    "page": 17,
+    "dialect": "BASIC-PLUS",
+    "lines": 68,
+    "bytes": 2289
+  },
+  {
+    "id": "awari",
+    "filename": "awari.bas",
+    "title": "AWARI",
+    "description": "Ancient game of rotating beans in pits",
+    "page": 19,
+    "dialect": "BASIC-PLUS",
+    "lines": 69,
+    "bytes": 1984
+  },
+  {
+    "id": "bagels",
+    "filename": "bagels.bas",
+    "title": "BAGELS",
+    "description": "1975 BASIC program (bagels.bas)",
+    "page": null,
+    "dialect": "DEC BASIC",
+    "lines": 77,
+    "bytes": 2208
+  },
+  {
+    "id": "banner",
+    "filename": "banner.bas",
+    "title": "BANNER",
+    "description": "Prints any message on a large banner",
+    "page": 24,
+    "dialect": "EduSystem 50",
+    "lines": 99,
+    "bytes": 4600
+  },
+  {
+    "id": "basbal",
+    "filename": "basbal.bas",
+    "title": "BASBAL",
+    "description": "Baseball game",
+    "page": 26,
+    "dialect": "EduSystem 15/30/35, uses CHAIN",
+    "lines": 50,
+    "bytes": 2174
+  },
+  {
+    "id": "basbl1",
+    "filename": "basbl1.bas",
+    "title": "BASBL1",
+    "description": "1975 BASIC program (basbl1.bas)",
+    "page": null,
+    "dialect": "DEC BASIC",
+    "lines": 138,
+    "bytes": 5656
+  },
+  {
+    "id": "basket",
+    "filename": "basket.bas",
+    "title": "BASKET",
+    "description": "Basketball game",
+    "page": 29,
+    "dialect": "Dartmouth?",
+    "lines": 204,
+    "bytes": 5430
+  },
+  {
+    "id": "batnum",
+    "filename": "batnum.bas",
+    "title": "BATNUM",
+    "description": "Match wits in a battle of numbers vs. the computer",
+    "page": 32,
+    "dialect": "Dartmouth?",
+    "lines": 89,
+    "bytes": 2181
+  },
+  {
+    "id": "battle",
+    "filename": "battle.bas",
+    "title": "BATTLE",
+    "description": "Decode a matrix to locate enemy battleship",
+    "page": 34,
+    "dialect": "HP?",
+    "lines": 163,
+    "bytes": 4195
+  },
+  {
+    "id": "bingo",
+    "filename": "bingo.bas",
+    "title": "BINGO",
+    "description": "Computer prints your card and calls the numbers",
+    "page": 36,
+    "dialect": "DECsystem 10",
+    "lines": 191,
+    "bytes": 4637
+  },
+  {
+    "id": "blkjac",
+    "filename": "blkjac.bas",
+    "title": "BLKJAC",
+    "description": "Blackjack (very comprehensive), Las Vegas rules",
+    "page": 39,
+    "dialect": "BASIC-PLUS",
+    "lines": 333,
+    "bytes": 8191
+  },
+  {
+    "id": "blkjak",
+    "filename": "blkjak.bas",
+    "title": "BLKJAK",
+    "description": "Blackjack (standard game)",
+    "page": 42,
+    "dialect": "EduSystem 30",
+    "lines": 101,
+    "bytes": 2345
+  },
+  {
+    "id": "boat",
+    "filename": "boat.bas",
+    "title": "BOAT",
+    "description": "Destroy a gunboat from your submarine",
+    "page": 43,
+    "dialect": "DEC BASIC",
+    "lines": 114,
+    "bytes": 4182
+  },
+  {
+    "id": "bomber",
+    "filename": "bomber.bas",
+    "title": "BOMBER",
+    "description": "Fly World War II bombing missions",
+    "page": 45,
+    "dialect": "Unclear, supports ELSE",
+    "lines": 57,
+    "bytes": 2868
+  },
+  {
+    "id": "bounce",
+    "filename": "bounce.bas",
+    "title": "BOUNCE",
+    "description": "Plot a bouncing ball",
+    "page": 47,
+    "dialect": "generic",
+    "lines": 53,
+    "bytes": 1286
+  },
+  {
+    "id": "bowl",
+    "filename": "bowl.bas",
+    "title": "BOWL",
+    "description": "Bowling at the neighborhood lanes",
+    "page": 48,
+    "dialect": "BASIC-PLUS",
+    "lines": 100,
+    "bytes": 2502
+  },
+  {
+    "id": "boxing",
+    "filename": "boxing.bas",
+    "title": "BOXING",
+    "description": "3-round Olympic boxing match",
+    "page": 50,
+    "dialect": "generic DEC",
+    "lines": 142,
+    "bytes": 3282
+  },
+  {
+    "id": "bug",
+    "filename": "bug.bas",
+    "title": "BUG",
+    "description": "Roll dice vs. the computer to draw a bug",
+    "page": 52,
+    "dialect": "HP?",
+    "lines": 254,
+    "bytes": 5992
+  },
+  {
+    "id": "buleye",
+    "filename": "buleye.bas",
+    "title": "BULEYE",
+    "description": "Throw darts",
+    "page": 57,
+    "dialect": "BASIC-PLUS",
+    "lines": 36,
+    "bytes": 1496
+  },
+  {
+    "id": "bull",
+    "filename": "bull.bas",
+    "title": "BULL",
+    "description": "You're the matador in a championship bullfight",
+    "page": 59,
+    "dialect": "generic DEC",
+    "lines": 189,
+    "bytes": 5054
+  },
+  {
+    "id": "bullcow",
+    "filename": "bullcow.bas",
+    "title": "BULLCOW",
+    "description": "1975 BASIC program (bullcow.bas)",
+    "page": null,
+    "dialect": "DEC BASIC",
+    "lines": 60,
+    "bytes": 1770
+  },
+  {
+    "id": "buzzwd",
+    "filename": "buzzwd.bas",
+    "title": "BUZZWD",
+    "description": "Compose your speeches with the latest buzzwords",
+    "page": 63,
+    "dialect": "EduSystem",
+    "lines": 124,
+    "bytes": 2915
+  },
+  {
+    "id": "calndr",
+    "filename": "calndr.bas",
+    "title": "CALNDR",
+    "description": "Calendar for any year",
+    "page": 65,
+    "dialect": "EduSystem",
+    "lines": 55,
+    "bytes": 1524
+  },
+  {
+    "id": "canam",
+    "filename": "canam.bas",
+    "title": "CAN-AM",
+    "description": "Drive a Group 7 car in a Can-Am road race",
+    "page": 67,
+    "dialect": "Dartmouth",
+    "lines": 416,
+    "bytes": 18675
+  },
+  {
+    "id": "change",
+    "filename": "change.bas",
+    "title": "CHANGE",
+    "description": "Computer imitates a cashier",
+    "page": 72,
+    "dialect": "EduSystem",
+    "lines": 26,
+    "bytes": 1075
+  },
+  {
+    "id": "checkr",
+    "filename": "checkr.bas",
+    "title": "CHECKR",
+    "description": "Game of checkers",
+    "page": 73,
+    "dialect": "DEC BASIC",
+    "lines": 192,
+    "bytes": 4338
+  },
+  {
+    "id": "chemst",
+    "filename": "chemst.bas",
+    "title": "CHEMST",
+    "description": "Dilute kryptocyanic acid to make it harmless",
+    "page": 76,
+    "dialect": "generic",
+    "lines": 25,
+    "bytes": 1007
+  },
+  {
+    "id": "chief",
+    "filename": "chief.bas",
+    "title": "CHIEF",
+    "description": "Silly arithmetic drill",
+    "page": 77,
+    "dialect": "EduSystem",
+    "lines": 49,
+    "bytes": 1536
+  },
+  {
+    "id": "chomp",
+    "filename": "chomp.bas",
+    "title": "CHOMP",
+    "description": "Eat a cookie avoiding the poison piece (2 or more players)",
+    "page": 78,
+    "dialect": "generic",
+    "lines": 101,
+    "bytes": 2632
+  },
+  {
+    "id": "civilw",
+    "filename": "civilw.bas",
+    "title": "CIVILW",
+    "description": "Fight the Civil War",
+    "page": 80,
+    "dialect": "generic",
+    "lines": 239,
+    "bytes": 8035
+  },
+  {
+    "id": "craps",
+    "filename": "craps.bas",
+    "title": "CRAPS",
+    "description": "Play craps (dice), Las Vegas style",
+    "page": 83,
+    "dialect": "BASIC-8",
+    "lines": 110,
+    "bytes": 2734
+  },
+  {
+    "id": "cube",
+    "filename": "cube.bas",
+    "title": "CUBE",
+    "description": "Negotiate a 3-D cube avoiding hidden landmines",
+    "page": 85,
+    "dialect": "generic",
+    "lines": 158,
+    "bytes": 4053
+  },
+  {
+    "id": "diamnd",
+    "filename": "diamnd.bas",
+    "title": "DIAMND",
+    "description": "Prints 1-page diamond patterns",
+    "page": 87,
+    "dialect": "BASIC-8/EduSystem",
+    "lines": 30,
+    "bytes": 555
+  },
+  {
+    "id": "dice",
+    "filename": "dice.bas",
+    "title": "DICE",
+    "description": "Summarizes dice rolls",
+    "page": 89,
+    "dialect": "BASIC-8/EduSystem",
+    "lines": 27,
+    "bytes": 672
+  },
+  {
+    "id": "digits",
+    "filename": "digits.bas",
+    "title": "DIGITS",
+    "description": "Computer tries to guess digits you select at random",
+    "page": 91,
+    "dialect": "BASIC-PLUS?",
+    "lines": 75,
+    "bytes": 2147
+  },
+  {
+    "id": "dogs",
+    "filename": "dogs.bas",
+    "title": "DOGS",
+    "description": "Penny arcade dog race",
+    "page": 93,
+    "dialect": "EduSystem 50",
+    "lines": 217,
+    "bytes": 6336
+  },
+  {
+    "id": "even",
+    "filename": "even.bas",
+    "title": "EVEN",
+    "description": "Take objects from a pile--try to end with an even number",
+    "page": 96,
+    "dialect": "DEC BASIC",
+    "lines": 124,
+    "bytes": 3063
+  },
+  {
+    "id": "even1",
+    "filename": "even1.bas",
+    "title": "EVEN1",
+    "description": "Same as EVEN--computer improves its play",
+    "page": 98,
+    "dialect": "DEC BASIC",
+    "lines": 68,
+    "bytes": 1997
+  },
+  {
+    "id": "fipfop",
+    "filename": "fipfop.bas",
+    "title": "FIPFOP",
+    "description": "Solitaire logic game--change a row of Xs to Os",
+    "page": 99,
+    "dialect": "DEC BASIC",
+    "lines": 75,
+    "bytes": 1961
+  },
+  {
+    "id": "footbl",
+    "filename": "footbl.bas",
+    "title": "FOOTBL",
+    "description": "Professional football (very comprehensive)",
+    "page": 101,
+    "dialect": "BASIC-PLUS",
+    "lines": 374,
+    "bytes": 8490
+  },
+  {
+    "id": "fotbal",
+    "filename": "fotbal.bas",
+    "title": "FOTBAL",
+    "description": "1975 BASIC program (fotbal.bas)",
+    "page": null,
+    "dialect": "DEC BASIC",
+    "lines": 180,
+    "bytes": 7392
+  },
+  {
+    "id": "furs",
+    "filename": "furs.bas",
+    "title": "FURS",
+    "description": "Trade furs with the white man",
+    "page": 106,
+    "dialect": "DEC BASIC",
+    "lines": 170,
+    "bytes": 5901
+  },
+  {
+    "id": "golf",
+    "filename": "golf.bas",
+    "title": "GOLF",
+    "description": "Golf game—choose your clubs and swing",
+    "page": 109,
+    "dialect": "DEC BASIC",
+    "lines": 135,
+    "bytes": 3679
+  },
+  {
+    "id": "gomoko",
+    "filename": "gomoko.bas",
+    "title": "GOMOKO",
+    "description": "Ancient board game of logic and strategy",
+    "page": 110,
+    "dialect": "DEC BASIC",
+    "lines": 50,
+    "bytes": 2024
+  },
+  {
+    "id": "guess",
+    "filename": "guess.bas",
+    "title": "GUESS",
+    "description": "Guess a mystery number—computer gives you clues",
+    "page": 113,
+    "dialect": "EduSystem 20",
+    "lines": 37,
+    "bytes": 809
+  },
+  {
+    "id": "guner1",
+    "filename": "guner1.bas",
+    "title": "GUNER1",
+    "description": "Fire a cannon at a moving target",
+    "page": 116,
+    "dialect": "generic",
+    "lines": 88,
+    "bytes": 2397
+  },
+  {
+    "id": "gunner",
+    "filename": "gunner.bas",
+    "title": "GUNNER",
+    "description": "Fire a cannon at a stationary target",
+    "page": 115,
+    "dialect": "DEC BASIC",
+    "lines": 58,
+    "bytes": 1965
+  },
+  {
+    "id": "hang",
+    "filename": "hang.bas",
+    "title": "HANG",
+    "description": "Hangman word guessing game",
+    "page": 118,
+    "dialect": "BASIC-PLUS",
+    "lines": 77,
+    "bytes": 3387
+  },
+  {
+    "id": "hello",
+    "filename": "hello.bas",
+    "title": "HELLO",
+    "description": "Computer becomes your friendly psychiatrist",
+    "page": 120,
+    "dialect": "EduSystem 25",
+    "lines": 89,
+    "bytes": 3500
+  },
+  {
+    "id": "hex",
+    "filename": "hex.bas",
+    "title": "HEX",
+    "description": "Hexapawn game",
+    "page": 122,
+    "dialect": "BASIC-PLUS",
+    "lines": 80,
+    "bytes": 4283
+  },
+  {
+    "id": "hi-lo",
+    "filename": "hi-lo.bas",
+    "title": "HI-LO",
+    "description": "Try to hit the mystery jackpot",
+    "page": 124,
+    "dialect": "DEC BASIC",
+    "lines": 26,
+    "bytes": 959
+  },
+  {
+    "id": "hi-q",
+    "filename": "hi-q.bas",
+    "title": "HI-Q",
+    "description": "Try to remove all the pegs from a board",
+    "page": 126,
+    "dialect": "DEC BASIC",
+    "lines": 132,
+    "bytes": 3511
+  },
+  {
+    "id": "hmrabi",
+    "filename": "hmrabi.bas",
+    "title": "HMRABI",
+    "description": "Govern the ancient city-state of Sumeria",
+    "page": 128,
+    "dialect": "generic",
+    "lines": 119,
+    "bytes": 4309
+  },
+  {
+    "id": "hockey",
+    "filename": "hockey.bas",
+    "title": "HOCKEY",
+    "description": "Ice hockey vs. Cornell",
+    "page": 130,
+    "dialect": "DEC BASIC",
+    "lines": 229,
+    "bytes": 5807
+  },
+  {
+    "id": "horses",
+    "filename": "horses.bas",
+    "title": "HORSES",
+    "description": "Off-track betting on a horse race",
+    "page": 133,
+    "dialect": "DEC BASIC",
+    "lines": 114,
+    "bytes": 3343
+  },
+  {
+    "id": "hurkle",
+    "filename": "hurkle.bas",
+    "title": "HURKLE",
+    "description": "Find the Hurkle hiding on a 10x10 grid",
+    "page": 135,
+    "dialect": "BASIC-8",
+    "lines": 49,
+    "bytes": 1312
+  },
+  {
+    "id": "kinema",
+    "filename": "kinema.bas",
+    "title": "KINEMA",
+    "description": "Drill in simple kinematics",
+    "page": 137,
+    "dialect": "generic",
+    "lines": 36,
+    "bytes": 793
+  },
+  {
+    "id": "king",
+    "filename": "king.bas",
+    "title": "KING",
+    "description": "Govern a modern island kingdom wisely",
+    "page": 138,
+    "dialect": "BASIC-PLUS",
+    "lines": 287,
+    "bytes": 9460
+  },
+  {
+    "id": "letter",
+    "filename": "letter.bas",
+    "title": "LETTER",
+    "description": "Guess a mystery letter—computer gives you clues",
+    "page": 141,
+    "dialect": "EduSystem 30",
+    "lines": 24,
+    "bytes": 811
+  },
+  {
+    "id": "life",
+    "filename": "life.bas",
+    "title": "LIFE",
+    "description": "John Conway's Game of Life",
+    "page": 143,
+    "dialect": "BASIC-PLUS",
+    "lines": 65,
+    "bytes": 1843
+  },
+  {
+    "id": "life2",
+    "filename": "life2.bas",
+    "title": "LIFE-2",
+    "description": "Competitive game of life (2 or more players)",
+    "page": 146,
+    "dialect": "BASIC-PLUS",
+    "lines": 79,
+    "bytes": 2028
+  },
+  {
+    "id": "litqz",
+    "filename": "litqz.bas",
+    "title": "LITQZ",
+    "description": "Children's literature quiz",
+    "page": 148,
+    "dialect": "EduSystem 30",
+    "lines": 46,
+    "bytes": 1739
+  },
+  {
+    "id": "mathd",
+    "filename": "mathd.bas",
+    "title": "MATHD",
+    "description": "Children's arithmetic drill using pictures of dice",
+    "page": 151,
+    "dialect": "EduSystem 30",
+    "lines": 68,
+    "bytes": 1796
+  },
+  {
+    "id": "mnopfl",
+    "filename": "mnopfl.bas",
+    "title": "MNOPFL",
+    "description": "1975 BASIC program (mnopfl.bas)",
+    "page": null,
+    "dialect": "DEC BASIC",
+    "lines": 104,
+    "bytes": 4023
+  },
+  {
+    "id": "mnoply",
+    "filename": "mnoply.bas",
+    "title": "MNOPLY",
+    "description": "Monopoly for 2 players",
+    "page": 153,
+    "dialect": "BASIC-PLUS",
+    "lines": 158,
+    "bytes": 8172
+  },
+  {
+    "id": "mugwump",
+    "filename": "mugwump.bas",
+    "title": "MUGWUMP",
+    "description": "1975 BASIC program (mugwump.bas)",
+    "page": null,
+    "dialect": "DEC BASIC",
+    "lines": 56,
+    "bytes": 1634
+  },
+  {
+    "id": "nicoma",
+    "filename": "nicoma.bas",
+    "title": "NICOMA",
+    "description": "Computer guesses number you think of",
+    "page": 158,
+    "dialect": "BASIC-PLUS",
+    "lines": 31,
+    "bytes": 842
+  },
+  {
+    "id": "nim",
+    "filename": "nim.bas",
+    "title": "NIM",
+    "description": "Chinese game of Nim",
+    "page": 160,
+    "dialect": "EduSystem 30?",
+    "lines": 93,
+    "bytes": 3988
+  },
+  {
+    "id": "number",
+    "filename": "number.bas",
+    "title": "NUMBER",
+    "description": "Silly number matching game",
+    "page": 162,
+    "dialect": "EduSystem 30",
+    "lines": 36,
+    "bytes": 968
+  },
+  {
+    "id": "orbit",
+    "filename": "orbit.bas",
+    "title": "ORBIT",
+    "description": "Destroy an orbiting germ-laiden enemy spaceship",
+    "page": 165,
+    "dialect": "generic",
+    "lines": 97,
+    "bytes": 3818
+  },
+  {
+    "id": "pizza",
+    "filename": "pizza.bas",
+    "title": "PIZZA",
+    "description": "Deliver pizzas successfully",
+    "page": 167,
+    "dialect": "DEC BASIC",
+    "lines": 65,
+    "bytes": 2409
+  },
+  {
+    "id": "poet",
+    "filename": "poet.bas",
+    "title": "POET",
+    "description": "Computer composes random poetry",
+    "page": 171,
+    "dialect": "EduSystem ?",
+    "lines": 34,
+    "bytes": 1445
+  },
+  {
+    "id": "poetry",
+    "filename": "poetry.bas",
+    "title": "POETRY",
+    "description": "Computer composes poetry in 4-part harmony",
+    "page": 169,
+    "dialect": "generic",
+    "lines": 232,
+    "bytes": 5260
+  },
+  {
+    "id": "poker",
+    "filename": "poker.bas",
+    "title": "POKER",
+    "description": "Poker game",
+    "page": 172,
+    "dialect": "BASIC-8",
+    "lines": 408,
+    "bytes": 7072
+  },
+  {
+    "id": "qubic",
+    "filename": "qubic.bas",
+    "title": "QUBIC",
+    "description": "3-dimensional tic-tac-toe",
+    "page": 174,
+    "dialect": "generic",
+    "lines": 235,
+    "bytes": 5841
+  },
+  {
+    "id": "queen",
+    "filename": "queen.bas",
+    "title": "QUEEN",
+    "description": "Move a single chess queen vs. the computer",
+    "page": 178,
+    "dialect": "unknown, line 99999",
+    "lines": 167,
+    "bytes": 4470
+  },
+  {
+    "id": "reverse",
+    "filename": "reverse.bas",
+    "title": "REVERSE",
+    "description": "Order a series of numbers by reversing",
+    "page": 178,
+    "dialect": "BASIC-8",
+    "lines": 56,
+    "bytes": 1899
+  },
+  {
+    "id": "rocket",
+    "filename": "rocket.bas",
+    "title": "ROCKET",
+    "description": "Land an Apollo capsule on the moon",
+    "page": 180,
+    "dialect": "EduSystem 30",
+    "lines": 35,
+    "bytes": 1833
+  },
+  {
+    "id": "rocksp",
+    "filename": "rocksp.bas",
+    "title": "ROCKSP",
+    "description": "Game of rock, scissors, paper",
+    "page": 188,
+    "dialect": "BASIC-8",
+    "lines": 33,
+    "bytes": 1091
+  },
+  {
+    "id": "rockt1",
+    "filename": "rockt1.bas",
+    "title": "ROCKT1",
+    "description": "Lunar landing from 500 feet (with plot)",
+    "page": 183,
+    "dialect": "BASIC-8",
+    "lines": 67,
+    "bytes": 2564
+  },
+  {
+    "id": "rockt2",
+    "filename": "rockt2.bas",
+    "title": "ROCKT2",
+    "description": "Very comprehensive lunar landing",
+    "page": 185,
+    "dialect": "generic",
+    "lines": 244,
+    "bytes": 6644
+  },
+  {
+    "id": "roulet",
+    "filename": "roulet.bas",
+    "title": "ROULET",
+    "description": "European roulette table",
+    "page": 189,
+    "dialect": "generic",
+    "lines": 343,
+    "bytes": 9339
+  },
+  {
+    "id": "rusrou",
+    "filename": "rusrou.bas",
+    "title": "RUSROU",
+    "description": "Russian roulette",
+    "page": 192,
+    "dialect": "BASIC-8",
+    "lines": 21,
+    "bytes": 631
+  },
+  {
+    "id": "salvo",
+    "filename": "salvo.bas",
+    "title": "SALVO",
+    "description": "Destroy an enemy fleet of ships",
+    "page": 193,
+    "dialect": "generic",
+    "lines": 327,
+    "bytes": 6521
+  },
+  {
+    "id": "salvo1",
+    "filename": "salvo1.bas",
+    "title": "SALVO1",
+    "description": "Destroy 4 enemy outposts",
+    "page": 195,
+    "dialect": "BASIC-8",
+    "lines": 92,
+    "bytes": 2751
+  },
+  {
+    "id": "slots",
+    "filename": "slots.bas",
+    "title": "SLOTS",
+    "description": "Slot machine (one-arm bandit)",
+    "page": 196,
+    "dialect": "BASIC-8",
+    "lines": 49,
+    "bytes": 1429
+  },
+  {
+    "id": "spcwar",
+    "filename": "spcwar.bas",
+    "title": "SPCWAR",
+    "description": "1975 BASIC program (spcwar.bas)",
+    "page": null,
+    "dialect": "DEC BASIC",
+    "lines": 539,
+    "bytes": 18539
+  },
+  {
+    "id": "splat",
+    "filename": "splat.bas",
+    "title": "SPLAT",
+    "description": "Open a parachute at the last possible moment",
+    "page": 205,
+    "dialect": "EduSystem ?",
+    "lines": 122,
+    "bytes": 5040
+  },
+  {
+    "id": "stars",
+    "filename": "stars.bas",
+    "title": "STARS",
+    "description": "Guess a mystery number—stars give you clues",
+    "page": 207,
+    "dialect": "generic",
+    "lines": 56,
+    "bytes": 1586
+  },
+  {
+    "id": "stock",
+    "filename": "stock.bas",
+    "title": "STOCK",
+    "description": "Stock market simulation",
+    "page": 209,
+    "dialect": "BASIC-PLUS",
+    "lines": 233,
+    "bytes": 7467
+  },
+  {
+    "id": "synonm",
+    "filename": "synonm.bas",
+    "title": "SYNONM",
+    "description": "Word synonym drill",
+    "page": 212,
+    "dialect": "BASIC-PLUS",
+    "lines": 52,
+    "bytes": 1927
+  },
+  {
+    "id": "target",
+    "filename": "target.bas",
+    "title": "TARGET",
+    "description": "Destroy a target in 3-D space—very tricky",
+    "page": 214,
+    "dialect": "EduSystem ?",
+    "lines": 45,
+    "bytes": 2314
+  },
+  {
+    "id": "tictac",
+    "filename": "tictac.bas",
+    "title": "TICTAC",
+    "description": "Tic-tac-toe",
+    "page": 218,
+    "dialect": "BASIC-PLUS",
+    "lines": 225,
+    "bytes": 4776
+  },
+  {
+    "id": "tower",
+    "filename": "tower.bas",
+    "title": "TOWER",
+    "description": "Towers of Hanoi puzzle",
+    "page": 221,
+    "dialect": "BASIC-8",
+    "lines": 121,
+    "bytes": 3963
+  },
+  {
+    "id": "train",
+    "filename": "train.bas",
+    "title": "TRAIN",
+    "description": "Time-speed-distance quiz",
+    "page": 223,
+    "dialect": "BASIC-8",
+    "lines": 21,
+    "bytes": 617
+  },
+  {
+    "id": "trap",
+    "filename": "trap.bas",
+    "title": "TRAP",
+    "description": "Trap a mystery number—computer gives you clues",
+    "page": 224,
+    "dialect": "EduSystem 30",
+    "lines": 46,
+    "bytes": 1338
+  },
+  {
+    "id": "ugly",
+    "filename": "ugly.bas",
+    "title": "UGLY",
+    "description": "Silly profile plot of an ugly woman",
+    "page": 228,
+    "dialect": "BASIC-8",
+    "lines": 98,
+    "bytes": 1864
+  },
+  {
+    "id": "war",
+    "filename": "war.bas",
+    "title": "WAR",
+    "description": "Card game of war",
+    "page": 230,
+    "dialect": "generic",
+    "lines": 66,
+    "bytes": 2084
+  },
+  {
+    "id": "war2",
+    "filename": "war2.bas",
+    "title": "WAR-2",
+    "description": "Troop tactics in war",
+    "page": 232,
+    "dialect": "EduSystem 30",
+    "lines": 123,
+    "bytes": 3141
+  },
+  {
+    "id": "wekday",
+    "filename": "wekday.bas",
+    "title": "WEKDAY",
+    "description": "Facts about your birthday",
+    "page": 234,
+    "dialect": "BASIC-PLUS",
+    "lines": 142,
+    "bytes": 3519
+  },
+  {
+    "id": "word",
+    "filename": "word.bas",
+    "title": "WORD",
+    "description": "Word guessing game",
+    "page": 236,
+    "dialect": "BASIC-PLUS",
+    "lines": 61,
+    "bytes": 1624
+  },
+  {
+    "id": "yahtze",
+    "filename": "yahtze.bas",
+    "title": "YAHTZE",
+    "description": "Dice game of Yahtzee",
+    "page": 238,
+    "dialect": "BASIC-PLUS",
+    "lines": 558,
+    "bytes": 14151
+  },
+  {
+    "id": "zoop",
+    "filename": "zoop.bas",
+    "title": "ZOOP",
+    "description": "BASIC programmer's nightmare",
+    "page": 243,
+    "dialect": "EduSystem 15/30/35",
+    "lines": 23,
+    "bytes": 1070
+  }
+]

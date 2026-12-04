@@ -1,0 +1,131 @@
+declare namespace __AdaptedExports {
+  /** Exported memory */
+  export const memory: WebAssembly.Memory;
+  /**
+   * assembly/index/getInBufPtr
+   * @returns `usize`
+   */
+  export function getInBufPtr(): number;
+  /**
+   * assembly/index/getInBufCap
+   * @returns `i32`
+   */
+  export function getInBufCap(): number;
+  /**
+   * assembly/index/getOutBufPtr
+   * @returns `usize`
+   */
+  export function getOutBufPtr(): number;
+  /**
+   * assembly/index/getOutBufLen
+   * @returns `i32`
+   */
+  export function getOutBufLen(): number;
+  /**
+   * assembly/index/clearOutBuf
+   */
+  export function clearOutBuf(): void;
+  /**
+   * assembly/index/init
+   */
+  export function init(): void;
+  /**
+   * assembly/index/setSeed
+   * @param seed `u32`
+   */
+  export function setSeed(seed: number): void;
+  /**
+   * assembly/index/setTerminalSize
+   * @param cols `i32`
+   * @param rows `i32`
+   */
+  export function setTerminalSize(cols: number, rows: number): void;
+  /**
+   * assembly/index/getTerminalCols
+   * @returns `i32`
+   */
+  export function getTerminalCols(): number;
+  /**
+   * assembly/index/getTerminalRows
+   * @returns `i32`
+   */
+  export function getTerminalRows(): number;
+  /**
+   * assembly/index/loadProgram
+   * @param byteLen `i32`
+   * @returns `i32`
+   */
+  export function loadProgram(byteLen: number): number;
+  /**
+   * assembly/index/evalLine
+   * @param byteLen `i32`
+   * @returns `i32`
+   */
+  export function evalLine(byteLen: number): number;
+  /**
+   * assembly/index/startRun
+   * @param startLine `i32`
+   * @returns `i32`
+   */
+  export function startRun(startLine: number): number;
+  /**
+   * assembly/index/contRun
+   * @returns `i32`
+   */
+  export function contRun(): number;
+  /**
+   * assembly/index/step
+   * @param maxOps `i32`
+   * @returns `i32`
+   */
+  export function step(maxOps: number): number;
+  /**
+   * assembly/index/provideInput
+   * @param byteLen `i32`
+   * @returns `i32`
+   */
+  export function provideInput(byteLen: number): number;
+  /**
+   * assembly/index/breakExecution
+   */
+  export function breakExecution(): void;
+  /**
+   * assembly/index/getStatus
+   * @returns `i32`
+   */
+  export function getStatus(): number;
+  /**
+   * assembly/index/getSleepMs
+   * @returns `i32`
+   */
+  export function getSleepMs(): number;
+  /**
+   * assembly/index/getCurrentLine
+   * @returns `i32`
+   */
+  export function getCurrentLine(): number;
+  /**
+   * assembly/index/getLineCount
+   * @returns `i32`
+   */
+  export function getLineCount(): number;
+  /**
+   * assembly/index/getScreenClearedFlag
+   * @returns `i32`
+   */
+  export function getScreenClearedFlag(): number;
+  /**
+   * assembly/index/exportProgramSource
+   * @returns `i32`
+   */
+  export function exportProgramSource(): number;
+  /**
+   * assembly/index/getChainTargetLen
+   * @returns `i32`
+   */
+  export function getChainTargetLen(): number;
+}
+/** Instantiates the compiled WebAssembly module with the given imports. */
+export declare function instantiate(module: WebAssembly.Module, imports: {
+  env: unknown,
+}): Promise<typeof __AdaptedExports>;

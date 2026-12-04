@@ -1,0 +1,1364 @@
+import {
+  isProgramEditCommand,
+  isFullscreenActive,
+  canEditProgram,
+  shouldBlockTerminalSubmission,
+  shouldBlockTerminalPaste,
+} from './edit_guard.js';
+import {
+  clampTermCols,
+  computeTerminalGeometry,
+  parseWidthCommand,
+} from './terminal_grid.js';
+
+const STATUS = {
+  IDLE: 0,
+  RUNNING: 1,
+  NEED_INPUT: 2,
+  SLEEPING: 3,
+  STOPPED: 4,
+  HALTED: 5,
+  ERROR: 6,
+};
+
+const MAX_TERM_CHARS = 90000;
+
+class BellSynth {
+  constructor() {
+    this.enabled = true;
+    this.ctx = null;
+  }
+
+  unlock() {
+    if (!this.ctx && typeof AudioContext !== 'undefined') {
+      try {
+        this.ctx = new AudioContext();
+      } catch {
+        this.ctx = null;
+      }
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  ring() {
+    if (!this.enabled) return;
+    this.unlock();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(880, now);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    } catch {
+      // Ignore audio errors when context isn't active
+    }
+  }
+}
+
+class BasicTerminalApp {
+  constructor() {
+    this.wasm = null;
+    this.memory = null;
+    this.encoder = new TextEncoder();
+    this.decoder = new TextDecoder('utf-8');
+    this.bell = new BellSynth();
+
+    this.manifest = [];
+    this.currentGame = null;
+
+    // Terminal text & inline line editing state
+    this.termText = '';
+    this.promptVisible = false;
+    this.inputLine = '';
+    this.cursorPos = 0;
+    this.history = [];
+    this.historyIdx = -1;
+
+    // Execution scheduler
+    this.rafId = 0;
+    this.sleepTimer = 0;
+    this.termCols = clampTermCols(localStorage.getItem('basic_term_cols') || 80);
+    this.termRows = 24;
+    this.fontAuto = localStorage.getItem('basic_font_auto') !== 'off';
+    this.fontSize = Number(localStorage.getItem('basic_font_size') || 16);
+    this.fallbackFullscreen = false;
+
+    this.bindDom();
+    this.applySavedPrefs();
+    this.bindEvents();
+  }
+
+  bindDom() {
+    this.appEl = document.getElementById('app');
+    this.toolbarEl = document.getElementById('toolbar');
+    this.statusPill = document.getElementById('statusPill');
+    this.gridPill = document.getElementById('gridPill');
+    this.stageEl = document.getElementById('terminalStage');
+    this.scrollEl = document.getElementById('terminalScroll');
+    this.screenEl = document.getElementById('terminalScreen');
+    this.outputEl = document.getElementById('terminalOutput');
+    this.promptLineEl = document.getElementById('promptLine');
+    this.inputBeforeEl = document.getElementById('inputBefore');
+    this.cursorBlockEl = document.getElementById('cursorBlock');
+    this.inputAfterEl = document.getElementById('inputAfter');
+    this.mobileInputEl = document.getElementById('mobileInput');
+
+    this.btnLibrary = document.getElementById('btnLibrary');
+    this.btnEditor = document.getElementById('btnEditor');
+    this.btnRun = document.getElementById('btnRun');
+    this.btnBreak = document.getElementById('btnBreak');
+    this.btnClear = document.getElementById('btnClear');
+    this.themeSelect = document.getElementById('themeSelect');
+    this.colsSelect = document.getElementById('colsSelect');
+    this.btnFontDown = document.getElementById('btnFontDown');
+    this.btnFontUp = document.getElementById('btnFontUp');
+    this.btnFontAuto = document.getElementById('btnFontAuto');
+    this.btnCrt = document.getElementById('btnCrt');
+    this.btnSound = document.getElementById('btnSound');
+    this.btnFullscreen = document.getElementById('btnFullscreen');
+
+    this.libraryDrawer = document.getElementById('libraryDrawer');
+    this.editorDrawer = document.getElementById('editorDrawer');
+    this.drawerBackdrop = document.getElementById('drawerBackdrop');
+    this.librarySearch = document.getElementById('librarySearch');
+    this.libraryList = document.getElementById('libraryList');
+    this.gameCountBadge = document.getElementById('gameCountBadge');
+
+    this.codeEditor = document.getElementById('codeEditor');
+    this.editorFileLabel = document.getElementById('editorFileLabel');
+    this.btnLoadAndRun = document.getElementById('btnLoadAndRun');
+    this.btnLoadOnly = document.getElementById('btnLoadOnly');
+    this.fileUploadInput = document.getElementById('fileUploadInput');
+    this.btnDownloadBas = document.getElementById('btnDownloadBas');
+    this.btnClearEditor = document.getElementById('btnClearEditor');
+    this.labelUploadBas = document.getElementById('labelUploadBas');
+  }
+
+  applySavedPrefs() {
+    const theme = localStorage.getItem('basic_theme') || 'vt100-green';
+    document.documentElement.setAttribute('data-theme', theme);
+    this.themeSelect.value = theme;
+
+    const crt = localStorage.getItem('basic_crt') || 'on';
+    document.documentElement.setAttribute('data-crt', crt);
+    this.btnCrt.classList.toggle('active', crt === 'on');
+
+    const sound = localStorage.getItem('basic_sound') || 'on';
+    this.bell.enabled = sound === 'on';
+    this.btnSound.classList.toggle('active', this.bell.enabled);
+
+    this.setTermColsSelectValue(this.termCols);
+    this.btnFontAuto.classList.toggle('active', this.fontAuto);
+    this.setFontSize(this.fontSize);
+  }
+
+  measureCharWidthRatio() {
+    if (!this._measureCanvas) {
+      this._measureCanvas = document.createElement('canvas');
+    }
+    const ctx = this._measureCanvas.getContext('2d');
+    if (!ctx) return 0.6;
+    const cs = this.screenEl ? getComputedStyle(this.screenEl) : null;
+    const fontFamily = (cs && cs.fontFamily) || 'monospace';
+    ctx.font = `20px ${fontFamily}`;
+    const width = ctx.measureText('M'.repeat(80)).width;
+    if (!Number.isFinite(width) || width <= 0) return 0.6;
+    return width / (80 * 20);
+  }
+
+  setTermColsSelectValue(cols) {
+    if (!this.colsSelect) return;
+    const strVal = String(cols);
+    const hasPreset = Array.from(this.colsSelect.options).some(
+      (opt) => opt.value === strVal && opt.dataset.custom !== 'true'
+    );
+    let customOpt = this.colsSelect.querySelector('option[data-custom="true"]');
+    if (hasPreset) {
+      if (customOpt) customOpt.remove();
+      this.colsSelect.value = strVal;
+    } else {
+      if (!customOpt) {
+        customOpt = document.createElement('option');
+        customOpt.dataset.custom = 'true';
+        this.colsSelect.appendChild(customOpt);
+      }
+      customOpt.value = strVal;
+      customOpt.textContent = `${strVal} kol (anpassad)`;
+      this.colsSelect.value = strVal;
+    }
+  }
+
+  setTermCols(cols) {
+    this.termCols = clampTermCols(cols);
+    localStorage.setItem('basic_term_cols', String(this.termCols));
+    this.setTermColsSelectValue(this.termCols);
+    this.syncTerminalGeometry();
+  }
+
+  syncTerminalGeometry() {
+    const viewportWidth =
+      (this.scrollEl && this.scrollEl.clientWidth) || window.innerWidth || 800;
+    const viewportHeight =
+      (this.scrollEl && this.scrollEl.clientHeight) || window.innerHeight || 600;
+    const geom = computeTerminalGeometry({
+      viewportWidth,
+      viewportHeight,
+      cols: this.termCols,
+      charWidthRatio: this.measureCharWidthRatio(),
+      manualFontPx: this.fontAuto ? null : this.fontSize,
+    });
+
+    this.termRows = geom.rows;
+    this.renderedFontSize = geom.fontSize;
+    document.documentElement.style.setProperty('--term-cols', String(geom.cols));
+    document.documentElement.style.setProperty('--term-font-size', `${geom.fontSize}px`);
+    if (this.gridPill) {
+      this.gridPill.textContent = `${geom.cols}×${geom.rows}`;
+      this.gridPill.title = geom.overflowsWidth
+        ? `${geom.cols} kolumner × ${geom.rows} synliga rader (horisontell rullning aktiv)`
+        : `${geom.cols} kolumner × ${geom.rows} synliga rader (${geom.fontSize}px)`;
+    }
+    if (this.wasm && typeof this.wasm.setTerminalSize === 'function') {
+      this.wasm.setTerminalSize(geom.cols, geom.rows);
+    }
+  }
+
+  setFontSize(px) {
+    this.fontSize = Math.max(8, Math.min(28, px));
+    document.documentElement.style.setProperty('--term-font-size', `${this.fontSize}px`);
+    localStorage.setItem('basic_font_size', String(this.fontSize));
+  }
+
+  async start() {
+    await Promise.all([this.loadWasm(), this.loadManifest()]);
+    this.syncTerminalGeometry();
+    this.printBanner();
+    this.showReadyPrompt();
+    this.stageEl.focus();
+  }
+
+  async loadWasm() {
+    const imports = {
+      env: {
+        abort: (msg, file, line, col) => {
+          this.appendOutput(`\n?WASM ABORT (${line}:${col})\n`);
+        },
+        hostRandom: () => Math.random(),
+        hostTimeMs: () => Date.now(),
+        hostBell: () => this.bell.ring(),
+      },
+    };
+
+    let result;
+    if (typeof WebAssembly.instantiateStreaming === 'function') {
+      try {
+        result = await WebAssembly.instantiateStreaming(fetch('./basic.wasm'), imports);
+      } catch {
+        const buf = await (await fetch('./basic.wasm')).arrayBuffer();
+        result = await WebAssembly.instantiate(buf, imports);
+      }
+    } else {
+      const buf = await (await fetch('./basic.wasm')).arrayBuffer();
+      result = await WebAssembly.instantiate(buf, imports);
+    }
+
+    this.wasm = result.instance.exports;
+    this.memory = this.wasm.memory;
+    this.wasm.init();
+    const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+    this.wasm.setSeed(seed);
+  }
+
+  async loadManifest() {
+    try {
+      const res = await fetch('./games/manifest.json');
+      if (res.ok) {
+        this.manifest = await res.json();
+        this.gameCountBadge.textContent = String(this.manifest.length);
+        this.renderLibrary('');
+      }
+    } catch {
+      this.manifest = [];
+    }
+  }
+
+  printBanner() {
+    this.appendOutput(
+      'DEC BASIC-PLUS / EDUSYSTEM WEBASSEMBLY VM\n' +
+      `101 BASIC COMPUTER GAMES (MARCH 1975) · ${this.manifest.length} SPEL INLADDADE\n` +
+      'SKRIV "CATALOG" FÖR SPEL, "OLD <NAMN>" + "RUN" ELLER ÖPPNA BIBLIOTEK.\n' +
+      'TRYCK ALT+ENTER / F11 FÖR HELSKÄRM (KRÄVS FÖR REDIGERING).\n' +
+      'SKRIV "WIDTH 72|80|132" FÖR BREDD, CTRL+C FÖR ATT AVBRYTA.\n\n'
+    );
+  }
+
+  writeInBuf(str) {
+    const bytes = this.encoder.encode(str);
+    const cap = this.wasm.getInBufCap();
+    const len = Math.min(bytes.length, cap);
+    const ptr = this.wasm.getInBufPtr();
+    new Uint8Array(this.memory.buffer, ptr, len).set(bytes.subarray(0, len));
+    return len;
+  }
+
+  drainWasmOut() {
+    if (this.wasm.getScreenClearedFlag() !== 0) {
+      this.clearTerminalScreen();
+    }
+    const len = this.wasm.getOutBufLen();
+    if (len <= 0) return '';
+    const ptr = this.wasm.getOutBufPtr();
+    const copy = new Uint8Array(this.memory.buffer, ptr, len).slice();
+    this.wasm.clearOutBuf();
+    return this.decoder.decode(copy);
+  }
+
+  exportWasmProgram() {
+    const len = this.wasm.exportProgramSource();
+    if (len <= 0) return '';
+    const ptr = this.wasm.getOutBufPtr();
+    const copy = new Uint8Array(this.memory.buffer, ptr, len).slice();
+    this.wasm.clearOutBuf();
+    return this.decoder.decode(copy);
+  }
+
+  getChainTarget() {
+    const len = this.wasm.getChainTargetLen();
+    if (len <= 0) return '';
+    const ptr = this.wasm.getOutBufPtr();
+    const copy = new Uint8Array(this.memory.buffer, ptr, len).slice();
+    this.wasm.clearOutBuf();
+    return this.decoder.decode(copy);
+  }
+
+  appendOutput(text) {
+    if (!text) return;
+    this.termText += text;
+    if (this.termText.length > MAX_TERM_CHARS) {
+      this.termText = this.termText.slice(this.termText.length - MAX_TERM_CHARS);
+    }
+    this.outputEl.textContent = this.termText;
+    this.scrollToBottom();
+  }
+
+  clearTerminalScreen() {
+    this.termText = '';
+    this.outputEl.textContent = '';
+  }
+
+  scrollToBottom() {
+    this.scrollEl.scrollTop = this.scrollEl.scrollHeight;
+  }
+
+  renderInputLine() {
+    const active = this.promptVisible || (this.wasm && this.wasm.getStatus() === STATUS.NEED_INPUT);
+    this.promptLineEl.style.display = active ? 'inline' : 'none';
+    if (!active) return;
+    const before = this.inputLine.slice(0, this.cursorPos);
+    const under = this.cursorPos < this.inputLine.length ? this.inputLine[this.cursorPos] : '\u00a0';
+    const after = this.cursorPos < this.inputLine.length ? this.inputLine.slice(this.cursorPos + 1) : '';
+    this.inputBeforeEl.textContent = before;
+    this.cursorBlockEl.textContent = under;
+    this.inputAfterEl.textContent = after;
+    this.scrollToBottom();
+  }
+
+  showReadyPrompt() {
+    if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
+      this.appendOutput('\n');
+    }
+    this.appendOutput('READY\n');
+    this.promptVisible = true;
+    this.inputLine = '';
+    this.cursorPos = 0;
+    this.updateStatusBadge();
+    this.renderInputLine();
+  }
+
+  updateStatusBadge() {
+    if (!this.wasm) return;
+    const st = this.wasm.getStatus();
+    this.statusPill.className = 'status-pill';
+    if (st === STATUS.RUNNING || st === STATUS.SLEEPING) {
+      this.statusPill.textContent = 'RUNNING';
+      this.statusPill.classList.add('status-running');
+    } else if (st === STATUS.NEED_INPUT) {
+      this.statusPill.textContent = 'INPUT';
+      this.statusPill.classList.add('status-input');
+    } else if (st === STATUS.STOPPED) {
+      this.statusPill.textContent = 'STOPPED';
+    } else if (st === STATUS.ERROR) {
+      this.statusPill.textContent = 'ERROR';
+    } else {
+      this.statusPill.textContent = 'READY';
+    }
+  }
+
+  cancelTimers() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+    if (this.sleepTimer) {
+      clearTimeout(this.sleepTimer);
+      this.sleepTimer = 0;
+    }
+  }
+
+  scheduleExecution() {
+    this.cancelTimers();
+    const st = this.wasm.getStatus();
+    this.updateStatusBadge();
+
+    if (st === STATUS.RUNNING) {
+      this.promptVisible = false;
+      this.renderInputLine();
+      this.rafId = requestAnimationFrame(() => this.runFrame());
+      return;
+    }
+
+    if (st === STATUS.SLEEPING) {
+      this.promptVisible = false;
+      this.renderInputLine();
+      const ms = Math.max(10, Math.min(2500, this.wasm.getSleepMs() || 200));
+      this.sleepTimer = setTimeout(() => {
+        this.sleepTimer = 0;
+        this.wasm.contRun();
+        const out = this.drainWasmOut();
+        if (out) this.appendOutput(out);
+        this.scheduleExecution();
+      }, ms);
+      return;
+    }
+
+    if (st === STATUS.NEED_INPUT) {
+      this.promptVisible = false;
+      this.inputLine = '';
+      this.cursorPos = 0;
+      this.renderInputLine();
+      this.stageEl.focus();
+      return;
+    }
+
+    if (st === STATUS.HALTED) {
+      const chain = this.getChainTarget();
+      if (chain) {
+        this.handleChain(chain);
+        return;
+      }
+      this.showReadyPrompt();
+      return;
+    }
+
+    // IDLE, STOPPED, ERROR
+    this.showReadyPrompt();
+  }
+
+  runFrame() {
+    this.rafId = 0;
+    const st = this.wasm.step(2000);
+    const out = this.drainWasmOut();
+    if (out) this.appendOutput(out);
+    if (st === STATUS.RUNNING) {
+      this.rafId = requestAnimationFrame(() => this.runFrame());
+      this.updateStatusBadge();
+    } else {
+      this.scheduleExecution();
+    }
+  }
+
+  async handleChain(targetName) {
+    const clean = targetName.trim().toLowerCase().replace(/\.bas$/i, '');
+    const entry = this.manifest.find((m) => m.id === clean);
+    if (!entry) {
+      this.showReadyPrompt();
+      return;
+    }
+    try {
+      const res = await fetch(`./games/${entry.filename}`);
+      if (!res.ok) {
+        this.showReadyPrompt();
+        return;
+      }
+      const src = await res.text();
+      this.currentGame = entry;
+      const len = this.writeInBuf(src);
+      this.wasm.loadProgram(len);
+      this.syncEditorFromWasm();
+      this.wasm.startRun(-1);
+      const out = this.drainWasmOut();
+      if (out) this.appendOutput(out);
+      this.scheduleExecution();
+    } catch {
+      this.showReadyPrompt();
+    }
+  }
+
+  syncEditorFromWasm() {
+    const src = this.exportWasmProgram();
+    this.codeEditor.value = src;
+    if (this.currentGame) {
+      this.editorFileLabel.textContent = `${this.currentGame.title} (${this.currentGame.filename})`;
+    } else {
+      const n = this.wasm ? this.wasm.getLineCount() : 0;
+      this.editorFileLabel.textContent = n > 0 ? `${n} rader i minnet` : 'Inget program inläst';
+    }
+  }
+
+  async loadGameEntry(entry, autoRun) {
+    this.closeAllDrawers();
+    this.cancelTimers();
+    try {
+      const res = await fetch(`./games/${entry.filename}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const src = await res.text();
+      this.currentGame = entry;
+      const len = this.writeInBuf(src);
+      this.wasm.loadProgram(len);
+      this.syncEditorFromWasm();
+      if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
+        this.appendOutput('\n');
+      }
+      this.appendOutput(`LOADED ${entry.filename} (${this.wasm.getLineCount()} LINES)\n`);
+      if (autoRun) {
+        this.appendOutput('RUN\n');
+        this.wasm.startRun(-1);
+        const out = this.drainWasmOut();
+        if (out) this.appendOutput(out);
+        this.scheduleExecution();
+      } else {
+        this.showReadyPrompt();
+      }
+      this.stageEl.focus();
+    } catch (err) {
+      this.appendOutput(`\n?Kunde inte ladda ${entry.filename}: ${err.message}\n`);
+      this.showReadyPrompt();
+    }
+  }
+
+  loadCustomSource(src, label, autoRun) {
+    if (!canEditProgram(this.isFullscreen())) {
+      this.notifyEditLocked(true);
+      return;
+    }
+    this.cancelTimers();
+    this.currentGame = null;
+    const len = this.writeInBuf(src);
+    this.wasm.loadProgram(len);
+    this.editorFileLabel.textContent = label || `${this.wasm.getLineCount()} rader i minnet`;
+    this.codeEditor.value = src;
+    if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
+      this.appendOutput('\n');
+    }
+    this.appendOutput(`LOADED ${label || 'PROGRAM'} (${this.wasm.getLineCount()} LINES)\n`);
+    if (autoRun) {
+      this.appendOutput('RUN\n');
+      this.wasm.startRun(-1);
+      const out = this.drainWasmOut();
+      if (out) this.appendOutput(out);
+      this.scheduleExecution();
+    } else {
+      this.showReadyPrompt();
+    }
+  }
+
+  async submitLine(line) {
+    this.bell.unlock();
+    const st = this.wasm.getStatus();
+    if (st === STATUS.NEED_INPUT) {
+      this.appendOutput(line + '\n');
+      this.inputLine = '';
+      this.cursorPos = 0;
+      const len = this.writeInBuf(line);
+      this.wasm.provideInput(len);
+      const out = this.drainWasmOut();
+      if (out) this.appendOutput(out);
+      this.scheduleExecution();
+      return;
+    }
+
+    // Echo user REPL line
+    this.appendOutput(line + '\n');
+    this.promptVisible = false;
+    this.inputLine = '';
+    this.cursorPos = 0;
+    this.renderInputLine();
+
+    const trimmed = line.trim();
+    if (trimmed) {
+      if (this.history[this.history.length - 1] !== trimmed) {
+        this.history.push(trimmed);
+      }
+      this.historyIdx = this.history.length;
+    } else {
+      this.showReadyPrompt();
+      return;
+    }
+
+    if (
+      shouldBlockTerminalSubmission({
+        status: st,
+        needInputStatus: STATUS.NEED_INPUT,
+        line: trimmed,
+        isFullscreen: this.isFullscreen(),
+      })
+    ) {
+      this.notifyEditLocked(true);
+      return;
+    }
+
+    const widthCmd = parseWidthCommand(trimmed);
+    if (widthCmd.isWidthCmd) {
+      if (widthCmd.error) {
+        this.appendOutput(`${widthCmd.error}\n`);
+      } else if (widthCmd.cols === null) {
+        const scaleLabel = this.fontAuto ? 'AUTO-SKALA PÅ' : `${this.fontSize}PX`;
+        this.appendOutput(
+          `TERMINAL: ${this.termCols} KOLUMNER X ${this.termRows} RADER (${scaleLabel})\n`
+        );
+      } else {
+        this.setTermCols(widthCmd.cols);
+        this.appendOutput(
+          `TERMINALBREDD SATT TILL ${this.termCols} KOLUMNER (${this.termCols}×${this.termRows})\n`
+        );
+      }
+      this.showReadyPrompt();
+      return;
+    }
+
+    const upper = trimmed.toUpperCase();
+
+    // Terminal REPL extensions: CATALOG / CAT / DIR and OLD <name> / LOAD <name>
+    if (upper === 'CATALOG' || upper === 'CAT' || upper === 'DIR') {
+      this.printCatalog();
+      this.showReadyPrompt();
+      return;
+    }
+
+    const oldMatch = upper.match(/^(?:OLD|LOAD)\s+"?([^"\s]+)"?$/);
+    if (oldMatch) {
+      const q = oldMatch[1].toLowerCase().replace(/\.bas$/i, '');
+      const entry = this.manifest.find(
+        (m) => m.id === q || m.title.toLowerCase() === q
+      );
+      if (!entry) {
+        this.appendOutput(`?PROGRAM NOT FOUND: ${oldMatch[1]}\n`);
+        this.showReadyPrompt();
+        return;
+      }
+      await this.loadGameEntry(entry, false);
+      return;
+    }
+
+    const len = this.writeInBuf(trimmed);
+    const nextSt = this.wasm.evalLine(len);
+    const out = this.drainWasmOut();
+    if (out) this.appendOutput(out);
+
+    // Keep editor synchronized if program lines were added/edited/cleared
+    if (/^\d+/.test(trimmed) || /^(NEW|SCRATCH|DELETE|DEL)\b/i.test(trimmed)) {
+      if (/^(NEW|SCRATCH)\b/i.test(trimmed)) this.currentGame = null;
+      this.syncEditorFromWasm();
+    }
+
+    if (nextSt === STATUS.RUNNING || nextSt === STATUS.NEED_INPUT || nextSt === STATUS.SLEEPING) {
+      this.scheduleExecution();
+    } else if (/^\d+/.test(trimmed)) {
+      // Entering a numbered program line keeps quiet READY feel or re-prompts cleanly
+      this.promptVisible = true;
+      this.renderInputLine();
+    } else {
+      this.showReadyPrompt();
+    }
+  }
+
+  printCatalog() {
+    if (!this.manifest.length) {
+      this.appendOutput('INGA SPEL INLADDADE.\n');
+      return;
+    }
+    const perRow = Math.max(3, Math.floor(this.termCols / 12));
+    let out = '';
+    for (let i = 0; i < this.manifest.length; i++) {
+      const m = this.manifest[i];
+      out += m.id.toUpperCase().padEnd(11, ' ');
+      if ((i + 1) % perRow === 0) out += '\n';
+    }
+    if (!out.endsWith('\n')) out += '\n';
+    out += `\nTOTALT ${this.manifest.length} PROGRAM. SKRIV "OLD <NAMN>" SEDAN "RUN".\n`;
+    this.appendOutput(out);
+  }
+
+  handleBreak() {
+    this.cancelTimers();
+    const st = this.wasm.getStatus();
+    if (st === STATUS.RUNNING || st === STATUS.NEED_INPUT || st === STATUS.SLEEPING) {
+      this.wasm.breakExecution();
+      const out = this.drainWasmOut();
+      if (out) this.appendOutput(out);
+      this.showReadyPrompt();
+    } else {
+      this.appendOutput(this.inputLine + '^C\n');
+      this.inputLine = '';
+      this.cursorPos = 0;
+      this.showReadyPrompt();
+    }
+  }
+
+  renderLibrary(query) {
+    const q = query.trim().toLowerCase();
+    const filtered = q
+      ? this.manifest.filter(
+          (m) =>
+            m.title.toLowerCase().includes(q) ||
+            m.id.includes(q) ||
+            m.description.toLowerCase().includes(q) ||
+            m.dialect.toLowerCase().includes(q)
+        )
+      : this.manifest;
+
+    this.libraryList.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (const entry of filtered) {
+      const card = document.createElement('div');
+      card.className = 'game-card';
+
+      const meta = document.createElement('div');
+      meta.className = 'game-meta';
+
+      const title = document.createElement('div');
+      title.className = 'game-title';
+      title.textContent = `${entry.title}`;
+
+      const desc = document.createElement('div');
+      desc.className = 'game-desc';
+      desc.textContent = entry.description;
+
+      const tags = document.createElement('div');
+      tags.className = 'game-tags';
+      tags.textContent = `${entry.filename} · ${entry.lines} rader · ${entry.dialect}`;
+
+      meta.appendChild(title);
+      meta.appendChild(desc);
+      meta.appendChild(tags);
+
+      const actions = document.createElement('div');
+      actions.className = 'game-actions';
+
+      const btnPlay = document.createElement('button');
+      btnPlay.type = 'button';
+      btnPlay.className = 'btn btn-accent';
+      btnPlay.textContent = 'Spela';
+      btnPlay.addEventListener('click', () => this.loadGameEntry(entry, true));
+
+      const btnLoad = document.createElement('button');
+      btnLoad.type = 'button';
+      btnLoad.className = 'btn';
+      btnLoad.textContent = 'Ladda';
+      btnLoad.addEventListener('click', () => this.loadGameEntry(entry, false));
+
+      actions.appendChild(btnPlay);
+      actions.appendChild(btnLoad);
+
+      card.appendChild(meta);
+      card.appendChild(actions);
+      frag.appendChild(card);
+    }
+    this.libraryList.appendChild(frag);
+  }
+
+  openDrawer(drawerEl) {
+    this.closeAllDrawers();
+    drawerEl.classList.add('open');
+    drawerEl.setAttribute('aria-hidden', 'false');
+    this.drawerBackdrop.classList.remove('hidden');
+  }
+
+  closeAllDrawers() {
+    this.libraryDrawer.classList.remove('open');
+    this.libraryDrawer.setAttribute('aria-hidden', 'true');
+    this.editorDrawer.classList.remove('open');
+    this.editorDrawer.setAttribute('aria-hidden', 'true');
+    this.drawerBackdrop.classList.add('hidden');
+  }
+
+  isFullscreen() {
+    return isFullscreenActive(document, window, this.fallbackFullscreen);
+  }
+
+  syncFullscreenState() {
+    const isFs = this.isFullscreen();
+    const editable = canEditProgram(isFs);
+
+    this.appEl.classList.toggle('is-fullscreen', isFs);
+    this.toolbarEl.classList.remove('revealed');
+    this.btnFullscreen.textContent = isFs ? '✕ Avsluta helskärm' : '⛶ Helskärm';
+
+    this.btnEditor.disabled = !editable;
+    this.btnEditor.setAttribute('aria-disabled', String(!editable));
+    this.btnEditor.textContent = editable ? 'Redigerare' : '🔒 Redigerare';
+    this.btnEditor.title = editable
+      ? 'Öppna källkodsredigerare (Ctrl+E)'
+      : 'Redigering kräver helskärmsläge (Alt+Enter / F11)';
+
+    this.codeEditor.readOnly = !editable;
+    this.codeEditor.disabled = !editable;
+    this.btnLoadAndRun.disabled = !editable;
+    this.btnLoadOnly.disabled = !editable;
+    this.fileUploadInput.disabled = !editable;
+    this.btnClearEditor.disabled = !editable;
+    if (this.labelUploadBas) {
+      this.labelUploadBas.classList.toggle('is-disabled', !editable);
+    }
+
+    if (!editable) {
+      if (this.editorDrawer.classList.contains('open')) {
+        this.closeAllDrawers();
+      }
+      this.stageEl.classList.remove('drag-over');
+    }
+    this.syncTerminalGeometry();
+  }
+
+  notifyEditLocked(printToTerminal = true) {
+    if (this.btnFullscreen) {
+      this.btnFullscreen.classList.remove('btn-pulse');
+      void this.btnFullscreen.offsetWidth;
+      this.btnFullscreen.classList.add('btn-pulse');
+    }
+    if (printToTerminal) {
+      if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
+        this.appendOutput('\n');
+      }
+      this.appendOutput(
+        '?REDIGERING KRÄVER HELSKÄRMSLÄGE (TRYCK ALT+ENTER / F11 ELLER KLICKA ⛶ HELSKÄRM)\n'
+      );
+      const st = this.wasm ? this.wasm.getStatus() : STATUS.IDLE;
+      if (st !== STATUS.RUNNING && st !== STATUS.SLEEPING && st !== STATUS.NEED_INPUT) {
+        this.showReadyPrompt();
+      }
+    }
+  }
+
+  getNativeFullscreenElement() {
+    return (
+      document.fullscreenElement ||
+      document.webkitFullscreenElement ||
+      document.mozFullScreenElement ||
+      document.msFullscreenElement ||
+      null
+    );
+  }
+
+  async toggleFullscreen() {
+    const nativeEl = this.getNativeFullscreenElement();
+    if (nativeEl) {
+      this.fallbackFullscreen = false;
+      const exitFn =
+        document.exitFullscreen ||
+        document.webkitExitFullscreen ||
+        document.mozCancelFullScreen ||
+        document.msExitFullscreen;
+      if (typeof exitFn === 'function') {
+        try {
+          await Promise.resolve(exitFn.call(document));
+        } catch {
+          // Ignore exit errors
+        }
+      }
+      this.syncFullscreenState();
+      return;
+    }
+
+    if (this.fallbackFullscreen) {
+      this.fallbackFullscreen = false;
+      this.syncFullscreenState();
+      return;
+    }
+
+    if (isFullscreenActive(document, window, false)) {
+      if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
+        this.appendOutput('\n');
+      }
+      this.appendOutput('TRYCK F11 FÖR ATT AVSLUTA WEBBLÄSARENS HELSKÄRMSLÄGE.\n');
+      const st = this.wasm ? this.wasm.getStatus() : STATUS.IDLE;
+      if (st !== STATUS.RUNNING && st !== STATUS.SLEEPING && st !== STATUS.NEED_INPUT) {
+        this.showReadyPrompt();
+      }
+      this.syncFullscreenState();
+      return;
+    }
+
+    const targets = [document.documentElement, this.appEl];
+    for (const el of targets) {
+      if (!el) continue;
+      const reqFn =
+        el.requestFullscreen ||
+        el.webkitRequestFullscreen ||
+        el.mozRequestFullScreen ||
+        el.msRequestFullscreen;
+      if (typeof reqFn !== 'function') continue;
+      try {
+        await Promise.resolve(reqFn.call(el));
+        this.fallbackFullscreen = false;
+        this.syncFullscreenState();
+        return;
+      } catch {
+        // Try next target or fall back to in-viewport fullscreen
+      }
+    }
+
+    this.fallbackFullscreen = true;
+    this.syncFullscreenState();
+  }
+
+  bindEvents() {
+    // Focus terminal stage on click
+    this.stageEl.addEventListener('mousedown', (e) => {
+      if (window.getSelection && window.getSelection().toString()) return;
+      this.stageEl.focus();
+      this.mobileInputEl.focus({ preventScroll: true });
+      this.stageEl.focus();
+    });
+
+    // Global shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.altKey && e.key === 'Enter') {
+        e.preventDefault();
+        this.toggleFullscreen();
+        return;
+      }
+      if (e.ctrlKey && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'k') {
+          e.preventDefault();
+          if (this.libraryDrawer.classList.contains('open')) this.closeAllDrawers();
+          else {
+            this.openDrawer(this.libraryDrawer);
+            this.librarySearch.focus();
+          }
+          return;
+        }
+        if (k === 'e') {
+          e.preventDefault();
+          if (!canEditProgram(this.isFullscreen())) {
+            if (this.editorDrawer.classList.contains('open')) this.closeAllDrawers();
+            this.notifyEditLocked(true);
+            return;
+          }
+          if (this.editorDrawer.classList.contains('open')) this.closeAllDrawers();
+          else {
+            this.syncEditorFromWasm();
+            this.openDrawer(this.editorDrawer);
+            this.codeEditor.focus();
+          }
+          return;
+        }
+        if (k === 'm') {
+          e.preventDefault();
+          this.toolbarEl.classList.toggle('revealed');
+          return;
+        }
+        if (k === 'r') {
+          e.preventDefault();
+          this.btnRun.click();
+          return;
+        }
+      }
+      if (e.key === 'Escape') {
+        if (this.libraryDrawer.classList.contains('open') || this.editorDrawer.classList.contains('open')) {
+          this.closeAllDrawers();
+          this.stageEl.focus();
+        } else if (this.fallbackFullscreen) {
+          e.preventDefault();
+          this.fallbackFullscreen = false;
+          this.syncFullscreenState();
+          this.stageEl.focus();
+        }
+      }
+    });
+
+    // Terminal typing handler
+    this.stageEl.addEventListener('keydown', (e) => {
+      this.bell.unlock();
+      if (e.ctrlKey && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'c') {
+          e.preventDefault();
+          this.handleBreak();
+          return;
+        }
+        if (k === 'l') {
+          e.preventDefault();
+          this.clearTerminalScreen();
+          return;
+        }
+        if (k === 'v') {
+          // Let native paste event fire
+          return;
+        }
+      }
+
+      const active = this.promptVisible || (this.wasm && this.wasm.getStatus() === STATUS.NEED_INPUT);
+      if (!active) return;
+
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.submitLine(this.inputLine);
+        return;
+      }
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        if (this.cursorPos > 0) {
+          this.inputLine =
+            this.inputLine.slice(0, this.cursorPos - 1) +
+            this.inputLine.slice(this.cursorPos);
+          this.cursorPos--;
+          this.renderInputLine();
+        }
+        return;
+      }
+      if (e.key === 'Delete') {
+        e.preventDefault();
+        if (this.cursorPos < this.inputLine.length) {
+          this.inputLine =
+            this.inputLine.slice(0, this.cursorPos) +
+            this.inputLine.slice(this.cursorPos + 1);
+          this.renderInputLine();
+        }
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (this.cursorPos > 0) {
+          this.cursorPos--;
+          this.renderInputLine();
+        }
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (this.cursorPos < this.inputLine.length) {
+          this.cursorPos++;
+          this.renderInputLine();
+        }
+        return;
+      }
+      if (e.key === 'Home') {
+        e.preventDefault();
+        this.cursorPos = 0;
+        this.renderInputLine();
+        return;
+      }
+      if (e.key === 'End') {
+        e.preventDefault();
+        this.cursorPos = this.inputLine.length;
+        this.renderInputLine();
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (this.promptVisible && this.history.length > 0) {
+          if (this.historyIdx > 0) this.historyIdx--;
+          else this.historyIdx = 0;
+          this.inputLine = this.history[this.historyIdx] || '';
+          this.cursorPos = this.inputLine.length;
+          this.renderInputLine();
+        }
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (this.promptVisible && this.history.length > 0) {
+          if (this.historyIdx < this.history.length - 1) {
+            this.historyIdx++;
+            this.inputLine = this.history[this.historyIdx];
+          } else {
+            this.historyIdx = this.history.length;
+            this.inputLine = '';
+          }
+          this.cursorPos = this.inputLine.length;
+          this.renderInputLine();
+        }
+        return;
+      }
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
+        e.preventDefault();
+        this.inputLine =
+          this.inputLine.slice(0, this.cursorPos) +
+          e.key +
+          this.inputLine.slice(this.cursorPos);
+        this.cursorPos++;
+        this.renderInputLine();
+      }
+    });
+
+    // Multi-line paste support into terminal
+    window.addEventListener('paste', (e) => {
+      if (document.activeElement !== this.stageEl) return;
+      const text = e.clipboardData ? e.clipboardData.getData('text') : '';
+      if (!text) return;
+      if (
+        shouldBlockTerminalPaste({
+          status: this.wasm ? this.wasm.getStatus() : STATUS.IDLE,
+          needInputStatus: STATUS.NEED_INPUT,
+          text,
+          isFullscreen: this.isFullscreen(),
+        })
+      ) {
+        e.preventDefault();
+        this.notifyEditLocked(true);
+        return;
+      }
+      e.preventDefault();
+      const lines = text.split(/\r?\n/);
+      if (lines.length === 1) {
+        this.inputLine =
+          this.inputLine.slice(0, this.cursorPos) +
+          lines[0] +
+          this.inputLine.slice(this.cursorPos);
+        this.cursorPos += lines[0].length;
+        this.renderInputLine();
+      } else {
+        for (const l of lines) {
+          if (l.trim().length > 0) {
+            this.submitLine(l);
+          }
+        }
+      }
+    });
+
+    // Drag-and-drop .bas file onto terminal
+    this.stageEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      if (!canEditProgram(this.isFullscreen())) {
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+        this.stageEl.classList.remove('drag-over');
+        return;
+      }
+      this.stageEl.classList.add('drag-over');
+    });
+    this.stageEl.addEventListener('dragleave', () => {
+      this.stageEl.classList.remove('drag-over');
+    });
+    this.stageEl.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      this.stageEl.classList.remove('drag-over');
+      if (!canEditProgram(this.isFullscreen())) {
+        this.notifyEditLocked(true);
+        return;
+      }
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!file) return;
+      const text = await file.text();
+      this.loadCustomSource(text, file.name, false);
+    });
+
+    // Toolbar controls
+    this.btnLibrary.addEventListener('click', () => {
+      this.openDrawer(this.libraryDrawer);
+      this.librarySearch.focus();
+    });
+    this.btnEditor.addEventListener('click', () => {
+      if (!canEditProgram(this.isFullscreen())) {
+        this.notifyEditLocked(true);
+        return;
+      }
+      this.syncEditorFromWasm();
+      this.openDrawer(this.editorDrawer);
+      this.codeEditor.focus();
+    });
+    this.btnRun.addEventListener('click', () => {
+      this.bell.unlock();
+      this.cancelTimers();
+      this.closeAllDrawers();
+      if (this.wasm.getLineCount() === 0) {
+        this.appendOutput('\n?INGET PROGRAM INLÄST\n');
+        this.showReadyPrompt();
+        return;
+      }
+      if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
+        this.appendOutput('\n');
+      }
+      this.appendOutput('RUN\n');
+      this.wasm.startRun(-1);
+      const out = this.drainWasmOut();
+      if (out) this.appendOutput(out);
+      this.scheduleExecution();
+      this.stageEl.focus();
+    });
+    this.btnBreak.addEventListener('click', () => {
+      this.handleBreak();
+      this.stageEl.focus();
+    });
+    this.btnClear.addEventListener('click', () => {
+      this.clearTerminalScreen();
+      this.stageEl.focus();
+    });
+
+    this.themeSelect.addEventListener('change', () => {
+      const v = this.themeSelect.value;
+      document.documentElement.setAttribute('data-theme', v);
+      localStorage.setItem('basic_theme', v);
+      this.stageEl.focus();
+    });
+    this.colsSelect.addEventListener('change', () => {
+      this.setTermCols(this.colsSelect.value);
+      this.stageEl.focus();
+    });
+    this.btnFontDown.addEventListener('click', () => {
+      const base = this.fontAuto ? (this.renderedFontSize || this.fontSize) : this.fontSize;
+      this.fontAuto = false;
+      localStorage.setItem('basic_font_auto', 'off');
+      this.btnFontAuto.classList.remove('active');
+      this.setFontSize(base - 1);
+      this.syncTerminalGeometry();
+      this.stageEl.focus();
+    });
+    this.btnFontUp.addEventListener('click', () => {
+      const base = this.fontAuto ? (this.renderedFontSize || this.fontSize) : this.fontSize;
+      this.fontAuto = false;
+      localStorage.setItem('basic_font_auto', 'off');
+      this.btnFontAuto.classList.remove('active');
+      this.setFontSize(base + 1);
+      this.syncTerminalGeometry();
+      this.stageEl.focus();
+    });
+    this.btnFontAuto.addEventListener('click', () => {
+      this.fontAuto = !this.fontAuto;
+      localStorage.setItem('basic_font_auto', this.fontAuto ? 'on' : 'off');
+      this.btnFontAuto.classList.toggle('active', this.fontAuto);
+      this.syncTerminalGeometry();
+      this.stageEl.focus();
+    });
+    this.btnCrt.addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-crt') === 'on' ? 'off' : 'on';
+      document.documentElement.setAttribute('data-crt', next);
+      this.btnCrt.classList.toggle('active', next === 'on');
+      localStorage.setItem('basic_crt', next);
+      this.stageEl.focus();
+    });
+    this.btnSound.addEventListener('click', () => {
+      this.bell.enabled = !this.bell.enabled;
+      this.btnSound.classList.toggle('active', this.bell.enabled);
+      localStorage.setItem('basic_sound', this.bell.enabled ? 'on' : 'off');
+      if (this.bell.enabled) this.bell.ring();
+      this.stageEl.focus();
+    });
+    this.btnFullscreen.addEventListener('click', () => {
+      this.toggleFullscreen().finally(() => this.stageEl.focus());
+    });
+
+    const onNativeFsChange = () => {
+      if (this.getNativeFullscreenElement()) {
+        this.fallbackFullscreen = false;
+      }
+      this.syncFullscreenState();
+    };
+    document.addEventListener('fullscreenchange', onNativeFsChange);
+    document.addEventListener('webkitfullscreenchange', onNativeFsChange);
+    document.addEventListener('mozfullscreenchange', onNativeFsChange);
+    document.addEventListener('MSFullscreenChange', onNativeFsChange);
+    if (typeof window.matchMedia === 'function') {
+      const fsMedia = window.matchMedia('(display-mode: fullscreen)');
+      if (typeof fsMedia.addEventListener === 'function') {
+        fsMedia.addEventListener('change', () => this.syncFullscreenState());
+      }
+    }
+    window.addEventListener('resize', () => {
+      this.syncFullscreenState();
+      this.syncTerminalGeometry();
+    });
+    if (typeof ResizeObserver === 'function' && this.scrollEl) {
+      this._resizeObserver = new ResizeObserver(() => this.syncTerminalGeometry());
+      this._resizeObserver.observe(this.scrollEl);
+    }
+
+    // Drawers
+    this.drawerBackdrop.addEventListener('click', () => {
+      this.closeAllDrawers();
+      this.stageEl.focus();
+    });
+    for (const btn of document.querySelectorAll('.close-drawer')) {
+      btn.addEventListener('click', () => {
+        this.closeAllDrawers();
+        this.stageEl.focus();
+      });
+    }
+    this.librarySearch.addEventListener('input', () => {
+      this.renderLibrary(this.librarySearch.value);
+    });
+
+    // Editor controls
+    this.btnLoadAndRun.addEventListener('click', () => {
+      if (!canEditProgram(this.isFullscreen())) {
+        this.notifyEditLocked(false);
+        return;
+      }
+      this.closeAllDrawers();
+      this.loadCustomSource(this.codeEditor.value, 'EDITOR.BAS', true);
+      this.stageEl.focus();
+    });
+    this.btnLoadOnly.addEventListener('click', () => {
+      if (!canEditProgram(this.isFullscreen())) {
+        this.notifyEditLocked(false);
+        return;
+      }
+      this.closeAllDrawers();
+      this.loadCustomSource(this.codeEditor.value, 'EDITOR.BAS', false);
+      this.stageEl.focus();
+    });
+    this.fileUploadInput.addEventListener('change', async () => {
+      if (!canEditProgram(this.isFullscreen())) {
+        this.fileUploadInput.value = '';
+        this.notifyEditLocked(false);
+        return;
+      }
+      const f = this.fileUploadInput.files && this.fileUploadInput.files[0];
+      if (!f) return;
+      const text = await f.text();
+      this.codeEditor.value = text;
+      this.editorFileLabel.textContent = f.name;
+      this.fileUploadInput.value = '';
+    });
+    this.btnDownloadBas.addEventListener('click', () => {
+      const text = this.codeEditor.value || this.exportWasmProgram();
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = this.currentGame ? this.currentGame.filename : 'program.bas';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+    this.btnClearEditor.addEventListener('click', () => {
+      if (!canEditProgram(this.isFullscreen())) {
+        this.notifyEditLocked(false);
+        return;
+      }
+      this.currentGame = null;
+      this.codeEditor.value = '';
+      this.editorFileLabel.textContent = 'Nytt program';
+      this.codeEditor.focus();
+    });
+
+    this.syncFullscreenState();
+  }
+}
+
+const app = new BasicTerminalApp();
+app.start().catch((err) => {
+  console.error(err);
+  const el = document.getElementById('terminalOutput');
+  if (el) el.textContent = `?FATAL INIT ERROR: ${err.message}\n`;
+});

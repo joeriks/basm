@@ -1,0 +1,48 @@
+# BASIC-WASM · 101 BASIC Computer Games (March 1975)
+
+En fullständig **BASIC-tolk kompilerad till WebAssembly** (`public/basic.wasm`) med en **helskärmsklar retroterminal** (VT100/ASR-33) byggd för att köra samtliga program ur David H. Ahls klassiska *101 BASIC Computer Games* (DEC-utgåvan, mars 1975).
+
+## Snabbstart
+
+```bash
+npm install
+npm run test     # Bygger basic.wasm + kör enhetstester + verifierar alla 108 .bas-filer
+npm run serve    # Startar lokal webbserver på http://127.0.0.1:8080/
+```
+
+Öppna `http://127.0.0.1:8080/` i webbläsaren och klicka på **⛶ Helskärm** (eller tryck `Alt+Enter` / `F11`) för fullskärmsläge där verktygsfältet automatiskt fälls undan.
+
+## Funktioner i terminalen
+
+- **Helskärmsläge (`Alt+Enter` / `F11`)**: Terminalytan täcker hela skärmen kant-till-kant. För musen till skärmens överkant (eller tryck `Ctrl+M`) för att tillfälligt visa verktygsfältet.
+- **Konfigurerbar skärmbredd & auto-skalning**: Välj `72` (ASR-33), `80` (VT100) eller `132` (LA36) kolumner i verktygsfältet (eller via `WIDTH <kol>` / `MARGIN <kol>` för 40–132 tecken per rad). `Auto`-läget skalar textstorleken automatiskt så att grafiska spel (`3DPLOT`, `DIAMND`, `AMAZIN`, `BOUNCE`, `CALNDR`, `LIFE`, `UGLY`, `BANNER`) aldrig radbryts mitt i en figur, samtidigt som WebAssembly-tolken håller exakt kolumnräkning för `TAB`, `POS` och utskriftszoner.
+- **4 retroteman**: *Grön VT100* (P31 fosfor), *Bärnsten P3*, *Teletype Papper* (ASR-33) och *Mörk Modern*, samt valfria CRT-skannlinjer och Web Audio-klocka (`CHR$(7)`).
+- **Spelbibliotek (`Ctrl+K`)**: Sök bland alla 108 medföljande `.bas`-programmen från 1975 års samling och starta direkt.
+- **Redigerare (`Ctrl+E`, kräver helskärm)**: Programredigering (källkodsredigeraren, `.bas`-uppladdning/dra-och-släpp samt programändrande REPL-kommandon som numrerade rader, `NEW`, `SCRATCH`, `DELETE`/`DEL`) är låst utanför helskärmsläge och öppnas/låses automatiskt beroende på helskärmsstatus. Det går alltid att ladda ner ändrad kod som `.bas`.
+- **Interaktiva terminalkommandon**:
+  - `CATALOG` / `CAT` – Lista alla inbyggda spel
+  - `OLD <namn>` / `LOAD <namn>` – Ladda ett spel från biblioteket
+  - `RUN [rad]`, `LIST [från-till]`, `NEW`, `CONT`, `CLEAR`, `CLS`, `DELETE`, `HELP`
+  - `Ctrl+C` – Avbryt pågående körning (`BREAK AT LINE ...`)
+  - `Ctrl+L` – Rensa skärmen
+
+## BASIC-dialektstöd i WebAssembly (`assembly/`)
+
+Tolken är skriven från grunden i AssemblyScript och kompileras till `public/basic.wasm` utan externa beroenden:
+
+- **DEC BASIC-PLUS & RSTS/E**: `\` som satsavskiljare, `&` som `PRINT`-förkortning, `!` och `'` som kommentarer, `DEF FN` (enkelradiga & flerradiga med `FNEND`, inklusive `INPUT` inuti funktioner), `CHANGE` (sträng ↔ ASCII-vektor), `PRINT USING` & `IMAGE` / `:`-mallar (`'LLLL`, `'RRRR`, `'CCCC`, `\  \`, `$**##,.##`, `^^^^`), `LEFT`/`RIGHT`/`MID`/`SEG$`/`INSTR`/`POS`/`NUM$`/`CVT$$`, samt efterställda satsmodifierare (`IF`, `UNLESS`, `FOR`, `WHILE`, `UNTIL`, inklusive kedjade modifierare).
+- **Matriser (`MAT`)**: `ZER`, `CON`, `IDN`, `RND`, `NUL$`, kopiering, `+`, `-`, `*`, skalär `*`, `TRN`, `INV` (med `DET`), `MAT READ`, `MAT PRINT`, `MAT INPUT` (`NUM`).
+- **DEC EduSystem & Dartmouth & HP BASIC**: 3-bokstavsförkortningar (`PRI`, `INP`, `GOT`, `GOS`, `NEX`), sammanskrivna nyckelord (`FORI=1TON-1`, `PTO1STEP-1`), teckenkonstanter (`#A`, `#"Y"`), `INPUT $K` / `INPUT $T(A)` med 8-bitars paritet, `LINPUT`, `ASC(SOH)`, `MIN`/`MAX`, `GOTO ... OF`, `DIM Z$[3]`, `A$[i,j]`, `A=B=0`.
+- **Virtuellt filsystem (`vfs.ts`)**: `OPEN ... FOR INPUT|OUTPUT AS FILE #ch`, `CLOSE`, `INPUT #`, `INPUT LINE #`, `PRINT #`, `IF END #ch THEN ...`, `DIM #ch` virtuella arrayer (`mnopfl.bas`/`mnoply.bas`), samt `RECORD`/`GET`/`PUT`/`UNSAVE` (`dogs.bas`) och `CHAIN`.
+
+## Projektstruktur
+
+- `assembly/` – BASIC-tolk i AssemblyScript (`types.ts`, `lexer.ts`, `builtins.ts`, `print_using.ts`, `vfs.ts`, `mat.ts`, `runtime.ts`, `index.ts`)
+- `public/` – WebAssembly-binär (`basic.wasm`), frontend (`index.html`, `styles.css`, `app.js`) och spelbibliotek (`public/games/`)
+- `scripts/` – `audit_corpus.mjs`, `ocr_errata.mjs`, `build_manifest.mjs`, `serve.mjs`
+- `tests/` – `harness.mjs`, `unit.test.mjs`, `corpus.test.mjs`
+- `vendor/101-basic-games/` – Orörd källsamling från `maurymarkowitz/101-BASIC-Computer-Games`
+
+## Upphovsrätt & källor
+
+Programmen i *101 BASIC Computer Games* (Digital Equipment Corp., mars 1975) placerades i **Public Domain** av David H. Ahl. Digitaliseringen kommer från [maurymarkowitz/101-BASIC-Computer-Games](https://github.com/maurymarkowitz/101-BASIC-Computer-Games) (Public Domain). Kända OCR-tryckfel från originalboken/inscanningen dokumenteras och rättas separat i [scripts/ocr_errata.mjs](scripts/ocr_errata.mjs) vid paketering till `public/games/`.

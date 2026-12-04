@@ -1,0 +1,19 @@
+{
+  "name": "basic-wasm-101",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fullscreen WebAssembly BASIC interpreter supporting all programs from 101 BASIC Computer Games (March 1975 DEC edition)",
+  "scripts": {
+    "build:wasm": "asc assembly/index.ts --config asconfig.json --target release",
+    "audit:corpus": "node scripts/audit_corpus.mjs",
+    "build:manifest": "node scripts/build_manifest.mjs",
+    "test:unit": "node tests/unit.test.mjs",
+    "test:corpus": "node tests/corpus.test.mjs",
+    "test": "npm run build:wasm && npm run test:unit && npm run test:corpus",
+    "serve": "node scripts/serve.mjs"
+  },
+  "devDependencies": {
+    "assemblyscript": "^0.28.21"
+  }
+}

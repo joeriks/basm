@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="sv" data-theme="vt100-green" data-crt="on">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BASIC-WASM · 101 BASIC Computer Games (1975)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <div id="fullscreenHoverHint" class="fullscreen-hover-zone" aria-hidden="true"></div>
+    <!-- Top toolbar (auto-collapses in fullscreen, hover top edge or Ctrl+M to reveal) -->
+    <header id="toolbar" class="toolbar">
+      <div class="toolbar-group toolbar-brand">
+        <span class="brand-badge">DEC</span>
+        <span class="brand-title">BASIC-PLUS / WASM</span>
+        <span id="statusPill" class="status-pill status-idle">READY</span>
+        <span id="gridPill" class="status-pill" title="Aktuell terminalstorlek (kolumner × synliga rader)">80×24</span>
+      </div>
+
+      <div class="toolbar-group toolbar-actions">
+        <button id="btnLibrary" class="btn" type="button" title="Visa alla spel från 1975 (Ctrl+K)">
+          Spelbibliotek <span class="badge" id="gameCountBadge">108</span>
+        </button>
+        <button id="btnEditor" class="btn" type="button" disabled aria-disabled="true" title="Redigering kräver helskärmsläge (Alt+Enter / F11)">
+          🔒 Redigerare
+        </button>
+        <button id="btnRun" class="btn btn-accent" type="button" title="Kör inläst program (Ctrl+R)">
+          ▶ Kör
+        </button>
+        <button id="btnBreak" class="btn btn-danger" type="button" title="Avbryt program (Ctrl+C)">
+          ■ Avbryt
+        </button>
+        <button id="btnClear" class="btn" type="button" title="Rensa skärmen (Ctrl+L)">
+          Rensa
+        </button>
+      </div>
+
+      <div class="toolbar-group toolbar-prefs">
+        <label class="select-wrap" title="Välj terminalens färgtema">
+          <span>Tema</span>
+          <select id="themeSelect">
+            <option value="vt100-green">Grön VT100</option>
+            <option value="amber">Bärnsten P3</option>
+            <option value="teletype">Teletype Papper</option>
+            <option value="modern">Mörk Modern</option>
+          </select>
+        </label>
+        <label class="select-wrap" title="Antal tecken per rad (påverkar grafiska spel och radbrytning)">
+          <span>Bredd</span>
+          <select id="colsSelect">
+            <option value="72">72 kol (ASR-33)</option>
+            <option value="80" selected>80 kol (VT100)</option>
+            <option value="132">132 kol (LA36)</option>
+          </select>
+        </label>
+        <button id="btnFontDown" class="btn btn-icon" type="button" title="Mindre text">A-</button>
+        <button id="btnFontUp" class="btn btn-icon" type="button" title="Större text">A+</button>
+        <button id="btnFontAuto" class="btn btn-toggle active" type="button" title="Anpassa textstorlek automatiskt så att alla kolumner ryms utan radbrytning">Auto</button>
+        <button id="btnCrt" class="btn btn-toggle active" type="button" title="CRT-skannlinjer av/på">CRT</button>
+        <button id="btnSound" class="btn btn-toggle active" type="button" title="Ljudsignal (CHR$(7)) av/på">Ljud</button>
+        <button id="btnFullscreen" class="btn btn-accent" type="button" title="Helskärm (Alt+Enter / F11)">
+          ⛶ Helskärm
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Fullscreen Terminal Viewport -->
+    <main id="terminalStage" class="terminal-stage" tabindex="0" aria-label="WebAssembly BASIC-terminal">
+      <div class="crt-overlay" aria-hidden="true"></div>
+      <div id="terminalScroll" class="terminal-scroll">
+        <div id="terminalScreen" class="terminal-screen">
+          <span id="terminalOutput"></span><span id="promptLine"><span id="inputBefore"></span><span id="cursorBlock" class="cursor-block"></span><span id="inputAfter"></span></span>
+        </div>
+      </div>
+      <!-- Hidden mobile/IME input helper so touch & dead-key layouts also work -->
+      <textarea id="mobileInput" class="sr-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true"></textarea>
+    </main>
+
+    <!-- Slide-over Game Library Drawer -->
+    <aside id="libraryDrawer" class="drawer drawer-left" aria-hidden="true">
+      <div class="drawer-header">
+        <div>
+          <h2>101 BASIC Computer Games (1975)</h2>
+          <p class="drawer-sub">Digital Equipment Corp. · March 1975 (Public Domain)</p>
+        </div>
+        <button class="btn btn-icon close-drawer" data-close="libraryDrawer" type="button" aria-label="Stäng">✕</button>
+      </div>
+      <div class="drawer-search">
+        <input id="librarySearch" type="search" placeholder="Sök spel, beskrivning eller dialekt..." autocomplete="off" />
+      </div>
+      <div id="libraryList" class="library-list"></div>
+    </aside>
+
+    <!-- Slide-over Code Editor Drawer -->
+    <aside id="editorDrawer" class="drawer drawer-right" aria-hidden="true">
+      <div class="drawer-header">
+        <div>
+          <h2>Programredigerare</h2>
+          <p class="drawer-sub" id="editorFileLabel">Inget program inläst</p>
+        </div>
+        <button class="btn btn-icon close-drawer" data-close="editorDrawer" type="button" aria-label="Stäng">✕</button>
+      </div>
+      <div class="editor-toolbar">
+        <button id="btnLoadAndRun" class="btn btn-accent" type="button" disabled>Ladda &amp; Kör</button>
+        <button id="btnLoadOnly" class="btn" type="button" disabled>Ladda till minne</button>
+        <label id="labelUploadBas" class="btn file-btn is-disabled">
+          Ladda upp .BAS
+          <input id="fileUploadInput" type="file" accept=".bas,.txt" hidden disabled />
+        </label>
+        <button id="btnDownloadBas" class="btn" type="button">Ladda ner .BAS</button>
+        <button id="btnClearEditor" class="btn" type="button" disabled>Ny</button>
+      </div>
+      <textarea id="codeEditor" class="code-editor" spellcheck="false" readonly disabled placeholder="10 PRINT &quot;HELLO WORLD&quot;&#10;20 END"></textarea>
+    </aside>
+
+    <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
