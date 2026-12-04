@@ -1,0 +1,69 @@
+10 REM === BILSPEL ===
+20 REM Styr + med piltangenter eller W/A/S/D. Q avslutar.
+30 DIM M$(19)
+40 RESTORE
+50 FOR I=1 TO 19
+60 READ M$(I)
+70 NEXT I
+80 R=3: C=12: DR=0: DC=1
+90 LAP=0: STEPS=0: CP=0
+100 CLS
+110 PRINT "BILSPEL  VARV:";LAP;"/3  STEG:";STEPS;"  STYR: PILAR/WASD  Q=SLUT"
+120 FOR I=1 TO 19
+130 S$=M$(I)
+140 IF I=R THEN S$=LEFT$(S$,C-1)+"+"+MID$(S$,C+1,60)
+150 PRINT S$
+160 NEXT I
+170 SLEEP 0.14
+180 K$=INKEY$
+190 IF K$="" THEN 270
+200 K2$=INKEY$
+210 IF K2$<>"" THEN K$=K2$: GOTO 200
+220 IF K$="W" OR K$="w" THEN DR=-1: DC=0
+230 IF K$="S" OR K$="s" THEN DR=1: DC=0
+240 IF K$="A" OR K$="a" THEN DR=0: DC=-1
+250 IF K$="D" OR K$="d" THEN DR=0: DC=1
+260 IF K$="Q" OR K$="q" THEN 500
+270 NR=R+DR: NC=C+DC
+280 STEPS=STEPS+1
+290 T$=MID$(M$(NR),NC,1)
+300 IF T$="X" THEN 400
+310 R=NR: C=NC
+320 IF R>=13 THEN CP=1
+330 IF T$="|" AND CP=1 THEN LAP=LAP+1: CP=0: PRINT CHR$(7);: IF LAP>=3 THEN 460
+340 GOTO 100
+400 PRINT CHR$(7);
+410 CLS
+420 PRINT "BILSPEL  VARV:";LAP;"/3  STEG:";STEPS;"  STYR: PILAR/WASD  Q=SLUT"
+430 FOR I=1 TO 19
+440 S$=M$(I)
+450 IF I=R THEN S$=LEFT$(S$,C-1)+"+"+MID$(S$,C+1,60)
+455 PRINT S$
+456 NEXT I
+457 PRINT "KRASCH! DU KORDE IN I BARRIAREN (X)!"
+458 GOTO 480
+460 PRINT CHR$(7);
+470 PRINT "GRATTIS! DU KLARADE 3 VARV PA";STEPS;"STEG!"
+480 PRINT "SPELA IGEN (J/N)";: INPUT A$
+490 IF LEFT$(A$,1)="J" OR LEFT$(A$,1)="j" THEN 80
+500 PRINT "TACK FOR ATT DU SPELADE BILSPEL!"
+510 END
+600 DATA "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+610 DATA "X        |                         XXXXXX"
+620 DATA "X        |                              XXXXXXXXXX"
+630 DATA "X        |   XXXXXXXXXXXXXXXXXXXXXXX             X"
+640 DATA "X            X                     XXXX          X"
+650 DATA "X       XXXXXX                        X          X"
+660 DATA "X       X         XXXXXXXXXXXXXXXXXXXXX          X"
+670 DATA "X       XXXX      X                              X"
+680 DATA "XXXX       X      X                              X"
+690 DATA "   X       X      X       XXXXXXXXXXXXXXXXXXXXXXXX"
+700 DATA "XXXX       X      X       X"
+710 DATA "X          X      X       XXXXXXXXXXXXXXX"
+720 DATA "X       XXXX      X                     X"
+730 DATA "X       X         X                     X"
+740 DATA "X       X         XXXXXXXXXXXXXXX       X"
+750 DATA "X       XXXXXXXXXXXXXXXXXXXXXXXXX       X"
+760 DATA "X                                       X"
+770 DATA "X                                       X"
+780 DATA "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"

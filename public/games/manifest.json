@@ -140,6 +140,16 @@
     "bytes": 4195
   },
   {
+    "id": "bilspel",
+    "filename": "bilspel.bas",
+    "title": "BILSPEL",
+    "description": "Enkelt bilspel: styr + med piltangenter/WASD runt en X-bana med svängar",
+    "page": null,
+    "dialect": "BASIC-WASM (INKEY$)",
+    "lines": 69,
+    "bytes": 2459
+  },
+  {
     "id": "bingo",
     "filename": "bingo.bas",
     "title": "BINGO",

@@ -644,3 +644,111 @@ test('HORSES (horses.bas) runs full race, formats odds, accepts valid bets, and 
   assert.equal(ifSep.status, STATUS.HALTED);
   assert.equal(ifSep.output.trim(), 'FALLTHROUGHOK');
 });
+
+test('INKEY$ non-blocking key queue and flicker-free CLS work in WASM', async () => {
+  const vm = await WasmBasicHarness.create();
+  vm.loadProgram(`
+10 PRINT "PRE";
+20 CLS
+30 PRINT "WAIT"
+40 STOP
+50 A$=INKEY$
+60 B$=INKEY$
+70 C$=INKEY$
+80 PRINT "[";A$;B$;C$;"]"
+90 END
+`);
+  let st = vm.exports.startRun(-1);
+  let out1 = vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(1000);
+    out1 += vm.drainOut();
+  }
+  assert.equal(st, STATUS.STOPPED);
+  assert.equal(out1.includes('PRE'), false);
+  assert.equal(out1.startsWith('WAIT\nSTOP AT LINE 40'), true);
+
+  vm.exports.pushKey(87); // 'W'
+  vm.exports.pushKey(68); // 'D'
+  st = vm.exports.contRun();
+  let out2 = vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(1000);
+    out2 += vm.drainOut();
+  }
+  assert.equal(st, STATUS.HALTED);
+  assert.equal(out2.trim(), '[WD]');
+});
+
+test('BILSPEL (games/bilspel.bas) renders X-bordered track, steers + with keys, and detects crashes', async () => {
+  const vm = await WasmBasicHarness.create();
+  const src = fs.readFileSync('public/games/bilspel.bas', 'utf8');
+  vm.loadProgram(src);
+
+  // 1) Steer down then right around the first bend and quit with 'Q'
+  const keys = ['S', 'D', 'Q'];
+  let keyIdx = 0;
+  let st = vm.exports.startRun(-1);
+  let allFrames = vm.drainOut();
+  let lastFrame = allFrames;
+  let ops = 0;
+
+  while (ops < 50000) {
+    if (st === STATUS.RUNNING) {
+      st = vm.exports.step(2000);
+      ops += 2000;
+      const chunkOut = vm.drainOut();
+      if (chunkOut) {
+        allFrames += chunkOut;
+        lastFrame = chunkOut;
+      }
+    } else if (st === STATUS.SLEEPING) {
+      if (keyIdx < keys.length) {
+        vm.exports.pushKey(keys[keyIdx++].charCodeAt(0));
+      }
+      st = vm.exports.contRun();
+      const chunkOut = vm.drainOut();
+      if (chunkOut) {
+        allFrames += chunkOut;
+        lastFrame = chunkOut;
+      }
+    } else {
+      break;
+    }
+  }
+
+  assert.equal(st, STATUS.HALTED);
+  assert.match(lastFrame, /TACK FOR ATT DU SPELADE BILSPEL!/);
+  assert.equal(allFrames.includes('XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'), true);
+  assert.equal(allFrames.includes('X        | +'), true);
+  assert.equal(allFrames.includes('X        |  +'), true);
+
+  // 2) Let car drive straight until hitting right X wall, then decline replay ('N')
+  vm.init();
+  vm.loadProgram(src);
+  st = vm.exports.startRun(-1);
+  let crashOut = vm.drainOut();
+  ops = 0;
+  let sentReply = false;
+  while (ops < 100000) {
+    if (st === STATUS.RUNNING) {
+      st = vm.exports.step(2000);
+      ops += 2000;
+      crashOut += vm.drainOut();
+    } else if (st === STATUS.SLEEPING) {
+      st = vm.exports.contRun();
+      crashOut += vm.drainOut();
+    } else if (st === STATUS.NEED_INPUT && !sentReply) {
+      sentReply = true;
+      const len = vm.writeIn('N');
+      st = vm.exports.provideInput(len);
+      crashOut += vm.drainOut();
+    } else {
+      break;
+    }
+  }
+
+  assert.equal(st, STATUS.HALTED);
+  assert.match(crashOut, /KRASCH! DU KORDE IN I BARRIAREN \(X\)!/);
+  assert.equal(vm.bells > 0, true);
+});

@@ -8,8 +8,10 @@ En fullständig **BASIC-tolk kompilerad till WebAssembly** (`public/basic.wasm`)
 
 ```bash
 npm install
-npm run test     # Bygger basic.wasm + kör enhetstester + verifierar alla 108 .bas-filer
-npm run serve    # Startar lokal webbserver på http://127.0.0.1:8080/
+npm run test       # Hoppar över asc om basic.wasm är uppdaterad + kör alla tester
+npm run test:fast  # Kör enbart tester direkt utan WASM-kompilering
+npm run bas -- games/bilspel.bas --watch  # Kör & bevakar .bas lokalt (0 WASM-omladdning)
+npm run serve      # Startar lokal webbserver på http://127.0.0.1:8080/ med .bas hot-reload
 ```
 
 Öppna `http://127.0.0.1:8080/` i webbläsaren och klicka på **⛶ Helskärm** (eller tryck `Alt+Enter` / `F11`) för fullskärmsläge där verktygsfältet automatiskt fälls undan.
@@ -20,7 +22,8 @@ npm run serve    # Startar lokal webbserver på http://127.0.0.1:8080/
 - **Konfigurerbar skärmbredd & auto-skalning**: Välj `72` (ASR-33), `80` (VT100) eller `132` (LA36) kolumner i verktygsfältet (eller via `WIDTH <kol>` / `MARGIN <kol>` för 40–132 tecken per rad). `Auto`-läget skalar textstorleken automatiskt så att grafiska spel (`3DPLOT`, `DIAMND`, `AMAZIN`, `BOUNCE`, `CALNDR`, `LIFE`, `UGLY`, `BANNER`) aldrig radbryts mitt i en figur, samtidigt som WebAssembly-tolken håller exakt kolumnräkning för `TAB`, `POS` och utskriftszoner.
 - **Aktivera autocomplete**: Slå på **Aktivera autocomplete** i verktygsfältet (eller skriv `AUTOCOMPLETE ON` / `OFF`) för förslag på kommandon och spelnamn i realtid — t.ex. `OLD R` för att hitta matchande spel. Komplettera med `Tab` / `→`, bläddra med `↑` / `↓` och stäng med `Esc`.
 - **4 retroteman**: *Grön VT100* (P31 fosfor), *Bärnsten P3*, *Teletype Papper* (ASR-33) och *Mörk Modern*, samt valfria CRT-skannlinjer och Web Audio-klocka (`CHR$(7)`).
-- **Spelbibliotek (`Ctrl+K`)**: Sök bland alla 108 medföljande `.bas`-programmen från 1975 års samling och starta direkt.
+- **Spelbibliotek (`Ctrl+K`)**: Sök bland alla inbyggda `.bas`-programmen (1975 års samling + egna extraspel som `BILSPEL` där du styr `+` med piltangenter/`WASD` runt en `X`-bana via `INKEY$`) och starta direkt.
+- **Snabb lokal `.bas`-utveckling utan WASM-omladdning**: Kör enskilda program i terminalen med `npm run bas -- games/bilspel.bas --watch` (laddar `basic.wasm` en enda gång), eller spara en `.bas`-fil i `games/`/`public/games/` medan `npm run serve` kör så skickas den uppdaterade koden automatiskt in i webbläsarens befintliga WASM-minne (`RELOAD`/`RL` fungerar även manuellt).
 - **Redigerare (`Ctrl+E`, kräver helskärm)**: Programredigering (källkodsredigeraren, `.bas`-uppladdning/dra-och-släpp samt programändrande REPL-kommandon som numrerade rader, `NEW`, `SCRATCH`, `DELETE`/`DEL`) är låst utanför helskärmsläge och öppnas/låses automatiskt beroende på helskärmsstatus. Det går alltid att ladda ner ändrad kod som `.bas`.
 - **Interaktiva terminalkommandon**:
   - `CATALOG` / `CAT` – Lista alla inbyggda spel

@@ -294,6 +294,8 @@ export class BasicVM {
   chainTarget: string;
   // Buffered single-char ASCII input stream for EduSystem INPUT $A(I)
   charInputQueue: Array<i32>;
+  // Real-time non-blocking key queue for INKEY$
+  keyQueue: Array<i32>;
 
   constructor() {
     this.program = new Array<ProgramLine>();
@@ -353,6 +355,7 @@ export class BasicVM {
     this.exprLineIdx = -1;
     this.chainTarget = "";
     this.charInputQueue = new Array<i32>();
+    this.keyQueue = new Array<i32>();
   }
 
   init(): void {
@@ -366,7 +369,15 @@ export class BasicVM {
     this.termCols = 80;
     this.termRows = 24;
     this.screenClearedFlag = 0;
+    this.keyQueue = new Array<i32>();
     this.status = STATUS_IDLE;
+  }
+
+  pushKey(code: i32): void {
+    if (this.keyQueue.length >= 16) {
+      this.keyQueue.shift();
+    }
+    this.keyQueue.push(code);
   }
 
   setTerminalSize(cols: i32, rows: i32): void {
@@ -522,6 +533,7 @@ export class BasicVM {
     this.sleepMs = 0;
     this.chainTarget = "";
     this.charInputQueue = new Array<i32>();
+    this.keyQueue = new Array<i32>();
   }
 
   emitChar(chCode: i32): void {
@@ -540,6 +552,7 @@ export class BasicVM {
     }
     if (chCode == 12) {
       this.screenClearedFlag = 1;
+      this.outBuf = "";
       this.printCol = 0;
       return;
     }
@@ -1421,6 +1434,13 @@ export class BasicVM {
       if (name == "DATE$" || name == "DAT$") {
         return Value.fromStr("03-DEC-75");
       }
+      if (name == "INKEY$" && this.curExprTok().kind != TK_LPAREN) {
+        if (this.keyQueue.length == 0) {
+          return Value.fromStr("");
+        }
+        const k = this.keyQueue.shift();
+        return Value.fromStr(String.fromCharCode(k));
+      }
 
       // Check Dartmouth unquoted ASC(SOH) / ASC(N) BEFORE evaluating arg as variable
       if (name == "ASC" || name == "ASCII") {
@@ -2147,6 +2167,7 @@ export class BasicVM {
       }
       if (kw == KW_CLS) {
         this.screenClearedFlag = 1;
+        this.outBuf = "";
         this.printCol = 0;
         return;
       }

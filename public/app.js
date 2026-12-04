@@ -270,6 +270,7 @@ class BasicTerminalApp {
     this.syncTerminalGeometry();
     this.printBanner();
     this.showReadyPrompt();
+    this.connectDevHotReload();
     this.stageEl.focus();
   }
 
@@ -307,11 +308,11 @@ class BasicTerminalApp {
 
   async loadManifest() {
     try {
-      const res = await fetch('./games/manifest.json');
+      const res = await fetch(`./games/manifest.json?t=${Date.now()}`, { cache: 'no-store' });
       if (res.ok) {
         this.manifest = await res.json();
         this.gameCountBadge.textContent = String(this.manifest.length);
-        this.renderLibrary('');
+        this.renderLibrary(this.librarySearch ? this.librarySearch.value : '');
       }
     } catch {
       this.manifest = [];
@@ -607,7 +608,7 @@ class BasicTerminalApp {
       return;
     }
     try {
-      const res = await fetch(`./games/${entry.filename}`);
+      const res = await fetch(`./games/${entry.filename}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) {
         this.showReadyPrompt();
         return;
@@ -641,7 +642,7 @@ class BasicTerminalApp {
     this.closeAllDrawers();
     this.cancelTimers();
     try {
-      const res = await fetch(`./games/${entry.filename}`);
+      const res = await fetch(`./games/${entry.filename}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const src = await res.text();
       this.currentGame = entry;
@@ -665,6 +666,76 @@ class BasicTerminalApp {
     } catch (err) {
       this.appendOutput(`\n?Kunde inte ladda ${entry.filename}: ${err.message}\n`);
       this.showReadyPrompt();
+    }
+  }
+
+  async hotReloadCurrentGame(autoRun, prefix = '[RELOAD]') {
+    if (!this.currentGame) {
+      if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
+        this.appendOutput('\n');
+      }
+      this.appendOutput('?INGET PROGRAM ATT LADDA OM (KÖR OLD <NAMN> FÖRST)\n');
+      this.showReadyPrompt();
+      return;
+    }
+    const entry = this.currentGame;
+    this.cancelTimers();
+    try {
+      const res = await fetch(`./games/${entry.filename}?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const src = await res.text();
+      const len = this.writeInBuf(src);
+      this.wasm.loadProgram(len);
+      this.syncEditorFromWasm();
+      if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
+        this.appendOutput('\n');
+      }
+      this.appendOutput(
+        `${prefix} ${entry.filename} (${this.wasm.getLineCount()} RADER, UTAN WASM-OMLADDNING)\n`
+      );
+      if (autoRun) {
+        this.appendOutput('RUN\n');
+        this.wasm.startRun(-1);
+        const out = this.drainWasmOut();
+        if (out) this.appendOutput(out);
+        this.scheduleExecution();
+      } else {
+        this.showReadyPrompt();
+      }
+      this.stageEl.focus();
+    } catch (err) {
+      this.appendOutput(`\n?Kunde inte ladda om ${entry.filename}: ${err.message}\n`);
+      this.showReadyPrompt();
+    }
+  }
+
+  connectDevHotReload() {
+    if (typeof EventSource !== 'function') return;
+    const host = window.location && window.location.hostname;
+    if (host !== 'localhost' && host !== '127.0.0.1') return;
+    try {
+      const es = new EventSource('./__dev/events');
+      this._devEvents = es;
+      es.addEventListener('message', async (ev) => {
+        let msg = null;
+        try {
+          msg = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        if (!msg || msg.type !== 'bas-changed') return;
+        await this.loadManifest();
+        if (this.currentGame && this.currentGame.id === msg.id) {
+          const updated = this.manifest.find((m) => m.id === msg.id);
+          if (updated) this.currentGame = updated;
+          const st = this.wasm ? this.wasm.getStatus() : STATUS.IDLE;
+          const wasActive =
+            st === STATUS.RUNNING || st === STATUS.SLEEPING || st === STATUS.NEED_INPUT;
+          await this.hotReloadCurrentGame(wasActive, '[HOT-RELOAD]');
+        }
+      });
+    } catch {
+      // Ignore SSE errors in static hosting (e.g. GitHub Pages)
     }
   }
 
@@ -777,10 +848,15 @@ class BasicTerminalApp {
 
     const upper = trimmed.toUpperCase();
 
-    // Terminal REPL extensions: CATALOG / CAT / DIR and OLD <name> / LOAD <name>
+    // Terminal REPL extensions: CATALOG / CAT / DIR, RELOAD / RL, and OLD <name> / LOAD <name>
     if (upper === 'CATALOG' || upper === 'CAT' || upper === 'DIR') {
       this.printCatalog();
       this.showReadyPrompt();
+      return;
+    }
+
+    if (upper === 'RELOAD' || upper === 'RL') {
+      await this.hotReloadCurrentGame(false);
       return;
     }
 
@@ -1151,6 +1227,28 @@ class BasicTerminalApp {
         }
         if (k === 'v') {
           // Let native paste event fire
+          return;
+        }
+      }
+
+      const st = this.wasm ? this.wasm.getStatus() : STATUS.IDLE;
+      if (
+        (st === STATUS.RUNNING || st === STATUS.SLEEPING) &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        typeof this.wasm.pushKey === 'function'
+      ) {
+        let code = 0;
+        if (e.key === 'ArrowUp') code = 87;
+        else if (e.key === 'ArrowDown') code = 83;
+        else if (e.key === 'ArrowLeft') code = 65;
+        else if (e.key === 'ArrowRight') code = 68;
+        else if (e.key === 'Enter') code = 13;
+        else if (e.key.length === 1) code = e.key.toUpperCase().charCodeAt(0);
+        if (code > 0) {
+          e.preventDefault();
+          this.wasm.pushKey(code);
           return;
         }
       }

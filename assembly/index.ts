@@ -112,6 +112,10 @@ export function breakExecution(): void {
   flushVmOut();
 }
 
+export function pushKey(code: i32): void {
+  vm.pushKey(code);
+}
+
 export function getStatus(): i32 {
   return vm.status;
 }

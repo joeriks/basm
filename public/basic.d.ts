@@ -90,6 +90,11 @@ declare namespace __AdaptedExports {
    */
   export function breakExecution(): void;
   /**
+   * assembly/index/pushKey
+   * @param code `i32`
+   */
+  export function pushKey(code: number): void;
+  /**
    * assembly/index/getStatus
    * @returns `i32`
    */

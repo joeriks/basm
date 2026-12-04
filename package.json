@@ -5,11 +5,15 @@
   "type": "module",
   "description": "Fullscreen WebAssembly BASIC interpreter supporting all programs from 101 BASIC Computer Games (March 1975 DEC edition)",
   "scripts": {
-    "build:wasm": "asc assembly/index.ts --config asconfig.json --target release",
+    "build:wasm": "node scripts/build_wasm.mjs",
+    "build:wasm:force": "node scripts/build_wasm.mjs --force",
     "audit:corpus": "node scripts/audit_corpus.mjs",
     "build:manifest": "node scripts/build_manifest.mjs",
+    "bas": "node scripts/run_bas.mjs",
     "test:unit": "node tests/unit.test.mjs",
     "test:corpus": "node tests/corpus.test.mjs",
+    "test:fast": "npm run test:unit && npm run test:corpus",
+    "test:bas": "npm run build:manifest && npm run test:corpus",
     "test": "npm run build:wasm && npm run test:unit && npm run test:corpus",
     "serve": "node scripts/serve.mjs"
   },

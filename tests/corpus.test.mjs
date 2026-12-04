@@ -22,6 +22,9 @@ function chooseInputForPrompt(gameId, tail, turn) {
     if (turn === 0) return '1,1';
     return 'HI';
   }
+  if (gameId === 'bilspel') {
+    return 'N';
+  }
   if (gameId === 'hex') {
     if (turn === 0) return 'N';
     if (u.includes('ANOTHER')) return 'NO';
@@ -114,7 +117,7 @@ function chooseInputForPrompt(gameId, tail, turn) {
   return nums[turn % nums.length];
 }
 
-test('All 108 programs from 101 BASIC Computer Games (March 1975) load and run without interpreter errors', async () => {
+test('All programs in manifest (101 BASIC Computer Games + extras) load and run without interpreter errors', async () => {
   const vm = await WasmBasicHarness.create();
   const failures = [];
   const results = [];
