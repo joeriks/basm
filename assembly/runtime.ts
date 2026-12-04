@@ -2460,15 +2460,41 @@ export class BasicVM {
     if (q < toks.length && toks[q].kind == TK_KW && (toks[q].kw == KW_THEN || toks[q].kw == KW_GOTO)) {
       const wasGoto = toks[q].kw == KW_GOTO;
       if (!wasGoto) q++;
+      let targetNumIdx: i32 = -1;
+      if (!wasGoto && q < toks.length && toks[q].kind == TK_NUMBER) {
+        targetNumIdx = q;
+      } else if (wasGoto && q + 1 < toks.length && toks[q + 1].kind == TK_NUMBER) {
+        targetNumIdx = q + 1;
+      } else if (
+        !wasGoto &&
+        q + 1 < toks.length &&
+        toks[q].kind == TK_KW &&
+        toks[q].kw == KW_GOTO &&
+        toks[q + 1].kind == TK_NUMBER
+      ) {
+        targetNumIdx = q + 1;
+      }
+
       if (condTrue) {
-        // If `THEN <lineNumber>`, jump directly!
-        if (!wasGoto && q < toks.length && toks[q].kind == TK_NUMBER) {
-          this.jumpToLine(<i32>toks[q].numVal, lineIdx, q);
+        if (targetNumIdx >= 0) {
+          this.jumpToLine(<i32>toks[targetNumIdx].numVal, lineIdx, targetNumIdx);
           return;
         }
         // Otherwise point PC to `q` on THIS line and execute remaining statements!
         this.pcLineIdx = lineIdx;
         this.pcTokIdx = q;
+        return;
+      }
+      // If `IF <cond> THEN <lineNum> \` or `:`, treat separator as end of the jump statement
+      // so fallback statements on the same line run when <cond> is false (e.g. `IF P=0 THEN 118 \ B=0`).
+      if (targetNumIdx >= 0 && targetNumIdx + 1 < toks.length && toks[targetNumIdx + 1].kind == TK_SEP) {
+        if (targetNumIdx + 2 < toks.length && toks[targetNumIdx + 2].kind != TK_EOF) {
+          this.pcLineIdx = lineIdx;
+          this.pcTokIdx = targetNumIdx + 2;
+        } else {
+          this.pcLineIdx = lineIdx + 1;
+          this.pcTokIdx = 0;
+        }
         return;
       }
       // False: find matching ELSE at same nesting level on this line

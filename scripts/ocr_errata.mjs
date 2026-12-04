@@ -109,6 +109,16 @@ export const OCR_ERRATA = {
   'hmrabi.bas': [
     { from: '450 IF INT(D/2)<S THEN 455', to: '450 IF INT(D/2)<=S THEN 458', note: 'OCR 455 for 458 (sufficient seed)' },
   ],
+  'horses.bas': [
+    { from: '5 PRINT "POST 2\\35"', to: '5 REM', note: 'Duplicate OCR artifact of line 4 POST2:35' },
+    { from: '13 PRINT"ENTER HORSE(1=8);TO WIN,PLACE,SHOW(1,2,3);AND THE WAGER."', to: '13 PRINT"ENTER HORSE(1-8);TO WIN,PLACE,SHOW(1,2,3);AND THE WAGER."', note: 'OCR = for - in 1-8' },
+    { from: '14 PRINT "AND 0 FOR NO MORE BETTING OR 1 OR MORE BETTING."', to: '14 PRINT "AND 0 FOR NO MORE BETTING OR 1 FOR MORE BETTING."', note: 'OCR OR for FOR' },
+    { from: '25 IF U(S)<0 THEN 26', to: '25 IF U(S)>=1 THEN 28', note: 'Branch over line 26 error on valid WIN/PLACE/SHOW (1-3)' },
+    { from: '106 FOR J=1 TO 3', to: '106 FOR J=I TO 3', note: 'OCR 1 for I (2nd pays Place/Show, 3rd pays Show)' },
+    { from: '114 PRINT (P(L)/(10^M))', to: '115 REM', note: 'Remove bogus duplicate line 114 that overwrote digit calculation' },
+    { from: '118 PRINT CHR$(48+P+B)', to: '118 PRINT CHR$(48+P+B);', note: 'Missing semicolon in digit-by-digit payout print' },
+    { from: '234 PRINT "COALTOWN   "k', to: '234 PRINT "COALTOWN   ";', note: 'OCR k for ; (printed 0 and newline before 30 :1)' },
+  ],
   'life2.bas': [
     { from: '519 FORB=1T02:LETP1=3:IFB=2THENLET P1=30', to: '519 FOR B=1 TO 2:LETP1=3:IFB=2THENLET P1=30', note: 'OCR T02 for TO 2' },
     { from: '535 FORK1=1T03:GOSUB700', to: '535 FOR K1=1 TO 3:GOSUB700', note: 'OCR T03 for TO 3' },

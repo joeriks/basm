@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WasmBasicHarness, STATUS } from './harness.mjs';
@@ -589,4 +590,57 @@ test('Autocomplete matches commands, OLD/LOAD game filenames, and computes Tab c
   assert.deepEqual(parseAutocompleteCommand('AUTOCOMPLETE AV'), { isCmd: true, enabled: false });
   assert.equal(Boolean(parseAutocompleteCommand('AUTOCOMPLETE MAYBE').error), true);
   assert.deepEqual(parseAutocompleteCommand('RUN'), { isCmd: false });
+});
+
+test('HORSES (horses.bas) runs full race, formats odds, accepts valid bets, and prints payouts', async () => {
+  const vm = await WasmBasicHarness.create();
+  const src = fs.readFileSync('public/games/horses.bas', 'utf8');
+  vm.loadProgram(src);
+
+  const inputs = ['4,1,100,0'];
+  let idx = 0;
+  let st = vm.exports.startRun(-1);
+  let out = vm.drainOut();
+  let ops = 0;
+
+  while (ops < 150000) {
+    if (st === STATUS.RUNNING) {
+      st = vm.exports.step(2000);
+      ops += 2000;
+      out += vm.drainOut();
+    } else if (st === STATUS.SLEEPING) {
+      st = vm.exports.contRun();
+      out += vm.drainOut();
+    } else if (st === STATUS.NEED_INPUT) {
+      assert.ok(idx < inputs.length, `Unexpected extra input prompt: ${out.slice(-200)}`);
+      const len = vm.writeIn(inputs[idx++]);
+      st = vm.exports.provideInput(len);
+      out += vm.drainOut();
+    } else {
+      break;
+    }
+  }
+
+  assert.equal(st, STATUS.STOPPED, `Unexpected final status ${st}, tail: ${out.slice(-200)}`);
+  assert.match(out, /8 COALTOWN\s+30 :1/);
+  assert.equal(out.includes('HORSE NO. OR WIN-PLACE-SHOW IN ERROR'), false);
+  assert.match(out, /POS\.  HORSE   LENGTHS BEHIND\n 1 [^\n0]+\n 2 /);
+  assert.equal(out.includes('$2 MUTUELS PAID:'), true);
+  assert.match(out, /\d+\.\d0/);
+  assert.match(out, /YOUR TOTAL (WINNINGS|LOSSES) AMOUNT TO \$/);
+
+  // Explicit check for `IF cond THEN lineNum \ fallback` vs `IF cond THEN stmt \ stmt2`
+  vm.init();
+  const ifSep = vm.runProgram(`
+10 A=0: IF A=0 THEN 30 \\ PRINT "SKIP";
+20 GOTO 40
+30 B=5: IF B=0 THEN 40 \\ PRINT "FALLTHROUGH";
+40 C=0: IF C=1 THEN PRINT "NO1"; \\ PRINT "NO2";
+50 D=1: IF D=1 GOTO 70 \\ PRINT "SKIP2";
+60 GOTO 80
+70 PRINT "OK"
+80 END
+`);
+  assert.equal(ifSep.status, STATUS.HALTED);
+  assert.equal(ifSep.output.trim(), 'FALLTHROUGHOK');
 });
