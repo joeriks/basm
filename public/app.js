@@ -1,10 +1,4 @@
-import {
-  isProgramEditCommand,
-  isFullscreenActive,
-  canEditProgram,
-  shouldBlockTerminalSubmission,
-  shouldBlockTerminalPaste,
-} from './edit_guard.js';
+import { isFullscreenActive } from './edit_guard.js';
 import {
   clampTermCols,
   computeTerminalGeometry,
@@ -402,7 +396,7 @@ class BasicTerminalApp {
       'DEC BASIC-PLUS / EDUSYSTEM WEBASSEMBLY VM\n' +
       `101 BASIC COMPUTER GAMES (1975): ${this.classicManifest.length} KLASSIKER · NYA EXEMPEL: ${this.examplesManifest.length}\n` +
       'SKRIV "CATALOG" / "CATALOG NYA", "OLD <NAMN>" + "RUN" ELLER ÖPPNA BIBLIOTEK.\n' +
-      'TRYCK ALT+ENTER / F11 FÖR HELSKÄRM (KRÄVS FÖR REDIGERING).\n' +
+      'TRYCK F2 FÖR REDIGERING, F3 FÖR SPLIT-LÄGE, ALT+ENTER / F11 FÖR HELSKÄRM.\n' +
       'SKRIV "WIDTH 72|80|132" FÖR BREDD, CTRL+C FÖR ATT AVBRYTA.\n\n'
     );
   }
@@ -1206,11 +1200,8 @@ class BasicTerminalApp {
   }
 
   loadCustomSource(src, label, autoRun) {
-    if (!canEditProgram(this.isFullscreen())) {
-      this.notifyEditLocked(true);
-      return;
-    }
     this.cancelTimers();
+    this.cancelEditHotReloadTimer();
     this.currentGame = null;
     const len = this.writeInBuf(src);
     this.wasm.loadProgram(len);
@@ -1261,18 +1252,6 @@ class BasicTerminalApp {
       this.historyIdx = this.history.length;
     } else {
       this.showReadyPrompt();
-      return;
-    }
-
-    if (
-      shouldBlockTerminalSubmission({
-        status: st,
-        needInputStatus: STATUS.NEED_INPUT,
-        line: trimmed,
-        isFullscreen: this.isFullscreen(),
-      })
-    ) {
-      this.notifyEditLocked(true);
       return;
     }
 
@@ -1542,56 +1521,10 @@ class BasicTerminalApp {
 
   syncFullscreenState() {
     const isFs = this.isFullscreen();
-    const editable = canEditProgram(isFs);
-
     this.appEl.classList.toggle('is-fullscreen', isFs);
     this.toolbarEl.classList.remove('revealed');
     this.btnFullscreen.textContent = isFs ? '✕ Avsluta helskärm' : '⛶ Helskärm';
-
-    this.btnEditor.disabled = !editable;
-    this.btnEditor.setAttribute('aria-disabled', String(!editable));
-    this.btnEditor.textContent = editable ? 'Redigerare' : '🔒 Redigerare';
-    this.btnEditor.title = editable
-      ? 'Öppna källkodsredigerare (Ctrl+E)'
-      : 'Redigering kräver helskärmsläge (Alt+Enter / F11)';
-
-    this.codeEditor.readOnly = !editable;
-    this.codeEditor.disabled = !editable;
-    this.btnLoadAndRun.disabled = !editable;
-    this.btnLoadOnly.disabled = !editable;
-    this.fileUploadInput.disabled = !editable;
-    this.btnClearEditor.disabled = !editable;
-    if (this.labelUploadBas) {
-      this.labelUploadBas.classList.toggle('is-disabled', !editable);
-    }
-
-    if (!editable) {
-      if (this.editorDrawer.classList.contains('open')) {
-        this.closeAllDrawers();
-      }
-      this.stageEl.classList.remove('drag-over');
-    }
     this.syncTerminalGeometry();
-  }
-
-  notifyEditLocked(printToTerminal = true) {
-    if (this.btnFullscreen) {
-      this.btnFullscreen.classList.remove('btn-pulse');
-      void this.btnFullscreen.offsetWidth;
-      this.btnFullscreen.classList.add('btn-pulse');
-    }
-    if (printToTerminal) {
-      if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
-        this.appendOutput('\n');
-      }
-      this.appendOutput(
-        '?REDIGERING KRÄVER HELSKÄRMSLÄGE (TRYCK ALT+ENTER / F11 ELLER KLICKA ⛶ HELSKÄRM)\n'
-      );
-      const st = this.wasm ? this.wasm.getStatus() : STATUS.IDLE;
-      if (st !== STATUS.RUNNING && st !== STATUS.SLEEPING && st !== STATUS.NEED_INPUT) {
-        this.showReadyPrompt();
-      }
-    }
   }
 
   getNativeFullscreenElement() {
@@ -1742,11 +1675,6 @@ class BasicTerminalApp {
         }
         if (k === 'e') {
           e.preventDefault();
-          if (!canEditProgram(this.isFullscreen())) {
-            if (this.editorDrawer.classList.contains('open')) this.closeAllDrawers();
-            this.notifyEditLocked(true);
-            return;
-          }
           if (this.editorDrawer.classList.contains('open')) this.closeAllDrawers();
           else {
             this.syncEditorFromWasm();
@@ -2090,18 +2018,6 @@ class BasicTerminalApp {
       if (document.activeElement !== this.stageEl) return;
       const text = e.clipboardData ? e.clipboardData.getData('text') : '';
       if (!text) return;
-      if (
-        shouldBlockTerminalPaste({
-          status: this.wasm ? this.wasm.getStatus() : STATUS.IDLE,
-          needInputStatus: STATUS.NEED_INPUT,
-          text,
-          isFullscreen: this.isFullscreen(),
-        })
-      ) {
-        e.preventDefault();
-        this.notifyEditLocked(true);
-        return;
-      }
       e.preventDefault();
       const lines = text.split(/\r?\n/);
       if (lines.length === 1) {
@@ -2123,11 +2039,6 @@ class BasicTerminalApp {
     // Drag-and-drop .bas file onto terminal
     this.stageEl.addEventListener('dragover', (e) => {
       e.preventDefault();
-      if (!canEditProgram(this.isFullscreen())) {
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
-        this.stageEl.classList.remove('drag-over');
-        return;
-      }
       this.stageEl.classList.add('drag-over');
     });
     this.stageEl.addEventListener('dragleave', () => {
@@ -2136,10 +2047,6 @@ class BasicTerminalApp {
     this.stageEl.addEventListener('drop', async (e) => {
       e.preventDefault();
       this.stageEl.classList.remove('drag-over');
-      if (!canEditProgram(this.isFullscreen())) {
-        this.notifyEditLocked(true);
-        return;
-      }
       const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (!file) return;
       const text = await file.text();
@@ -2236,10 +2143,6 @@ class BasicTerminalApp {
       });
     }
     this.btnEditor.addEventListener('click', () => {
-      if (!canEditProgram(this.isFullscreen())) {
-        this.notifyEditLocked(true);
-        return;
-      }
       this.syncEditorFromWasm();
       this.openDrawer(this.editorDrawer);
       this.codeEditor.focus();
@@ -2376,29 +2279,16 @@ class BasicTerminalApp {
 
     // Editor controls
     this.btnLoadAndRun.addEventListener('click', () => {
-      if (!canEditProgram(this.isFullscreen())) {
-        this.notifyEditLocked(false);
-        return;
-      }
       this.closeAllDrawers();
       this.loadCustomSource(this.codeEditor.value, 'EDITOR.BAS', true);
       this.stageEl.focus();
     });
     this.btnLoadOnly.addEventListener('click', () => {
-      if (!canEditProgram(this.isFullscreen())) {
-        this.notifyEditLocked(false);
-        return;
-      }
       this.closeAllDrawers();
       this.loadCustomSource(this.codeEditor.value, 'EDITOR.BAS', false);
       this.stageEl.focus();
     });
     this.fileUploadInput.addEventListener('change', async () => {
-      if (!canEditProgram(this.isFullscreen())) {
-        this.fileUploadInput.value = '';
-        this.notifyEditLocked(false);
-        return;
-      }
       const f = this.fileUploadInput.files && this.fileUploadInput.files[0];
       if (!f) return;
       const text = await f.text();
@@ -2417,10 +2307,6 @@ class BasicTerminalApp {
       URL.revokeObjectURL(url);
     });
     this.btnClearEditor.addEventListener('click', () => {
-      if (!canEditProgram(this.isFullscreen())) {
-        this.notifyEditLocked(false);
-        return;
-      }
       this.currentGame = null;
       this.codeEditor.value = '';
       this.editorFileLabel.textContent = 'Nytt program';

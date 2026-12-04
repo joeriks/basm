@@ -306,7 +306,7 @@ test('Fullscreen edit guard blocks program editing outside fullscreen and allows
   assert.equal(isProgramEditCommand('CONT'), false);
   assert.equal(isProgramEditCommand('DELIVERY'), false);
 
-  assert.equal(canEditProgram(false), false);
+  assert.equal(canEditProgram(false), true);
   assert.equal(canEditProgram(true), true);
 
   assert.equal(
@@ -316,7 +316,7 @@ test('Fullscreen edit guard blocks program editing outside fullscreen and allows
       line: '10 PRINT "HI"',
       isFullscreen: false,
     }),
-    true
+    false
   );
   assert.equal(
     shouldBlockTerminalSubmission({
@@ -325,7 +325,7 @@ test('Fullscreen edit guard blocks program editing outside fullscreen and allows
       line: 'NEW',
       isFullscreen: false,
     }),
-    true
+    false
   );
   assert.equal(
     shouldBlockTerminalSubmission({
@@ -371,7 +371,7 @@ test('Fullscreen edit guard blocks program editing outside fullscreen and allows
       text: 'LIST\n10 PRINT 1\nRUN',
       isFullscreen: false,
     }),
-    true
+    false
   );
   assert.equal(
     shouldBlockTerminalPaste({
@@ -380,7 +380,7 @@ test('Fullscreen edit guard blocks program editing outside fullscreen and allows
       text: '10 PRINT 1',
       isFullscreen: false,
     }),
-    true
+    false
   );
   assert.equal(
     shouldBlockTerminalPaste({

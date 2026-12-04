@@ -31,8 +31,8 @@
         <button id="btnSplitMode" class="btn btn-toggle" type="button" title="Delad vy: körläge till vänster och redigering till höger (F3 eller SPLIT)">
           ◫ Split-läge
         </button>
-        <button id="btnEditor" class="btn" type="button" disabled aria-disabled="true" title="Redigering kräver helskärmsläge (Alt+Enter / F11)">
-          🔒 Redigerare
+        <button id="btnEditor" class="btn" type="button" title="Öppna sidoredigerare för .BAS-filer (Ctrl+E)">
+          Redigerare
         </button>
         <button id="btnRun" class="btn btn-accent" type="button" title="Kör inläst program (Ctrl+R)">
           ▶ Kör
@@ -156,16 +156,16 @@
         <button class="btn btn-icon close-drawer" data-close="editorDrawer" type="button" aria-label="Stäng">✕</button>
       </div>
       <div class="editor-toolbar">
-        <button id="btnLoadAndRun" class="btn btn-accent" type="button" disabled>Ladda &amp; Kör</button>
-        <button id="btnLoadOnly" class="btn" type="button" disabled>Ladda till minne</button>
-        <label id="labelUploadBas" class="btn file-btn is-disabled">
+        <button id="btnLoadAndRun" class="btn btn-accent" type="button">Ladda &amp; Kör</button>
+        <button id="btnLoadOnly" class="btn" type="button">Ladda till minne</button>
+        <label id="labelUploadBas" class="btn file-btn">
           Ladda upp .BAS
-          <input id="fileUploadInput" type="file" accept=".bas,.txt" hidden disabled />
+          <input id="fileUploadInput" type="file" accept=".bas,.txt" hidden />
         </label>
         <button id="btnDownloadBas" class="btn" type="button">Ladda ner .BAS</button>
-        <button id="btnClearEditor" class="btn" type="button" disabled>Ny</button>
+        <button id="btnClearEditor" class="btn" type="button">Ny</button>
       </div>
-      <textarea id="codeEditor" class="code-editor" spellcheck="false" readonly disabled placeholder="10 PRINT &quot;HELLO WORLD&quot;&#10;20 END"></textarea>
+      <textarea id="codeEditor" class="code-editor" spellcheck="false" placeholder="10 PRINT &quot;HELLO WORLD&quot;&#10;20 END"></textarea>
     </aside>
 
     <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>

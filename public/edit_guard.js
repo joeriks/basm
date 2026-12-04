@@ -39,20 +39,14 @@ export function isFullscreenActive(doc, win, fallbackFullscreen = false) {
   return false;
 }
 
-export function canEditProgram(isFullscreen) {
-  return Boolean(isFullscreen);
+export function canEditProgram(_isFullscreen) {
+  return true;
 }
 
-export function shouldBlockTerminalSubmission({ status, needInputStatus, line, isFullscreen }) {
-  if (status === needInputStatus) return false;
-  if (canEditProgram(isFullscreen)) return false;
-  return isProgramEditCommand(line);
+export function shouldBlockTerminalSubmission() {
+  return false;
 }
 
-export function shouldBlockTerminalPaste({ status, needInputStatus, text, isFullscreen }) {
-  if (status === needInputStatus) return false;
-  if (canEditProgram(isFullscreen)) return false;
-  return String(text || '')
-    .split(/\r?\n/)
-    .some((line) => isProgramEditCommand(line));
+export function shouldBlockTerminalPaste() {
+  return false;
 }
