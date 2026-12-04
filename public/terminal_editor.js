@@ -32,6 +32,19 @@ export function countUnnumberedCodeLines(lines) {
   return count;
 }
 
+export const EDITOR_HOT_RELOAD_DEBOUNCE_MS = 350;
+
+export const HOTRELOAD_CODE = {
+  EMPTY: 0,
+  UPDATED_IDLE: 1,
+  PRESERVED: 2,
+  RESTARTED: 3,
+};
+
+export function shouldAutoRunOnHotReload({ hotReloadEnabled, workspaceMode, loadedLineCount }) {
+  return Boolean(hotReloadEnabled && workspaceMode === 'split' && Number(loadedLineCount) > 0);
+}
+
 export function clampSplitPercent(pct) {
   const n = Number(pct);
   if (!Number.isFinite(n)) return 50;

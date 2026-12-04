@@ -226,6 +226,23 @@ function parseDataItemsFromText(raw: string, lineNum: i32, dest: Array<DataItem>
   }
 }
 
+export const HOTRELOAD_EMPTY: i32 = 0;
+export const HOTRELOAD_UPDATED_IDLE: i32 = 1;
+export const HOTRELOAD_PRESERVED: i32 = 2;
+export const HOTRELOAD_RESTARTED: i32 = 3;
+
+class RemappedPos {
+  lineIdx: i32;
+  tokIdx: i32;
+  exactUnchanged: bool;
+
+  constructor(lineIdx: i32, tokIdx: i32, exactUnchanged: bool) {
+    this.lineIdx = lineIdx;
+    this.tokIdx = tokIdx;
+    this.exactUnchanged = exactUnchanged;
+  }
+}
+
 export class BasicVM {
   program: Array<ProgramLine>;
   lineMap: Map<i32, i32>;
@@ -297,6 +314,7 @@ export class BasicVM {
   charInputQueue: Array<i32>;
   // Real-time non-blocking key queue for INKEY$
   keyQueue: Array<i32>;
+  lastHotReloadChangedLines: i32;
 
   constructor() {
     this.program = new Array<ProgramLine>();
@@ -358,6 +376,7 @@ export class BasicVM {
     this.chainTarget = "";
     this.charInputQueue = new Array<i32>();
     this.keyQueue = new Array<i32>();
+    this.lastHotReloadChangedLines = 0;
   }
 
   init(): void {
@@ -373,6 +392,7 @@ export class BasicVM {
     this.screenClearedFlag = 0;
     this.vt05HomePending = false;
     this.keyQueue = new Array<i32>();
+    this.lastHotReloadChangedLines = 0;
     this.status = STATUS_IDLE;
   }
 
@@ -668,6 +688,275 @@ export class BasicVM {
     this.rebuildIndexAndPrescan();
     this.status = STATUS_IDLE;
     return this.program.length;
+  }
+
+  countChangedLines(oldProg: Array<ProgramLine>, newProg: Array<ProgramLine>): i32 {
+    const oldTexts = new Map<i32, string>();
+    for (let i = 0; i < oldProg.length; i++) {
+      if (!oldTexts.has(oldProg[i].lineNum)) {
+        oldTexts.set(oldProg[i].lineNum, oldProg[i].rawText);
+      }
+    }
+    const seen = new Map<i32, bool>();
+    let diff: i32 = 0;
+    for (let i = 0; i < newProg.length; i++) {
+      const ln = newProg[i].lineNum;
+      seen.set(ln, true);
+      if (!oldTexts.has(ln) || oldTexts.get(ln) != newProg[i].rawText) {
+        diff++;
+      }
+    }
+    for (let i = 0; i < oldProg.length; i++) {
+      if (!seen.has(oldProg[i].lineNum)) {
+        diff++;
+      }
+    }
+    return diff;
+  }
+
+  findStmtStartByOrdinal(tokens: Array<Token>, stmtOrdinal: i32): i32 {
+    if (stmtOrdinal <= 0) return 0;
+    let curOrd: i32 = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i].kind == TK_SEP) {
+        curOrd++;
+        if (curOrd == stmtOrdinal) {
+          return i + 1 < tokens.length ? i + 1 : -1;
+        }
+      }
+    }
+    return -1;
+  }
+
+  remapPos(
+    oldLineIdx: i32,
+    oldTokIdx: i32,
+    oldProg: Array<ProgramLine>,
+    newProg: Array<ProgramLine>,
+    newLineMap: Map<i32, i32>
+  ): RemappedPos {
+    if (oldLineIdx < 0) return new RemappedPos(-1, 0, true);
+    if (oldLineIdx >= oldProg.length) return new RemappedPos(newProg.length, 0, true);
+
+    const oldLine = oldProg[oldLineIdx];
+    const lineNum = oldLine.lineNum;
+    if (newLineMap.has(lineNum)) {
+      const newIdx = newLineMap.get(lineNum);
+      const newLine = newProg[newIdx];
+      if (newLine.rawText == oldLine.rawText) {
+        return new RemappedPos(newIdx, oldTokIdx, true);
+      }
+      if (oldTokIdx <= 0) {
+        return new RemappedPos(newIdx, 0, false);
+      }
+      if (oldTokIdx >= oldLine.tokens.length - 1) {
+        return new RemappedPos(newIdx + 1, 0, false);
+      }
+      let stmtOrd: i32 = 0;
+      const limit = oldTokIdx < oldLine.tokens.length ? oldTokIdx : oldLine.tokens.length;
+      for (let i = 0; i < limit; i++) {
+        if (oldLine.tokens[i].kind == TK_SEP) stmtOrd++;
+      }
+      const nextTok = this.findStmtStartByOrdinal(newLine.tokens, stmtOrd);
+      if (nextTok >= 0 && nextTok < newLine.tokens.length - 1) {
+        return new RemappedPos(newIdx, nextTok, false);
+      }
+      return new RemappedPos(newIdx, 0, false);
+    }
+
+    for (let i = 0; i < newProg.length; i++) {
+      if (newProg[i].lineNum > lineNum) {
+        return new RemappedPos(i, 0, false);
+      }
+    }
+    return new RemappedPos(newProg.length, 0, false);
+  }
+
+  /**
+   * Live state-preserving hot-reload inside WASM.
+   * When active (RUNNING, SLEEPING, NEED_INPUT, or STOPPED), patches code lines and remaps
+   * execution cursors & stacks while preserving all variables, arrays, VFS handles, and state.
+   */
+  hotReloadProgram(source: string): i32 {
+    const newProg = new Array<ProgramLine>();
+    const pre = preprocessProgramLines(source);
+    for (let i = 0; i < pre.length; i++) {
+      newProg.push(buildProgramLine(pre[i].lineNum, pre[i].rawText));
+    }
+    sortProgramLines(newProg);
+    const newLineMap = new Map<i32, i32>();
+    for (let i = 0; i < newProg.length; i++) {
+      if (!newLineMap.has(newProg[i].lineNum)) {
+        newLineMap.set(newProg[i].lineNum, i);
+      }
+    }
+
+    const isActive =
+      this.status == STATUS_RUNNING ||
+      this.status == STATUS_SLEEPING ||
+      this.status == STATUS_NEED_INPUT ||
+      this.status == STATUS_STOPPED;
+
+    if (newProg.length == 0) {
+      this.lastHotReloadChangedLines = 0;
+      if (!isActive) {
+        this.loadProgram(source);
+      }
+      return HOTRELOAD_EMPTY;
+    }
+
+    this.lastHotReloadChangedLines = this.countChangedLines(this.program, newProg);
+
+    if (!isActive) {
+      this.loadProgram(source);
+      return HOTRELOAD_UPDATED_IDLE;
+    }
+
+    const oldProg = this.program;
+    let canPreserve = true;
+
+    const newPc = this.remapPos(this.pcLineIdx, this.pcTokIdx, oldProg, newProg, newLineMap);
+
+    // Remap FOR / WHILE / UNTIL frames without mutating live stack yet
+    const nextForBodyL = new Array<i32>(this.forStack.length);
+    const nextForBodyT = new Array<i32>(this.forStack.length);
+    const nextForCondL = new Array<i32>(this.forStack.length);
+    const nextForCondT = new Array<i32>(this.forStack.length);
+    for (let i = 0; i < this.forStack.length; i++) {
+      const f = this.forStack[i];
+      const bp = this.remapPos(f.bodyLineIdx, f.bodyTokIdx, oldProg, newProg, newLineMap);
+      nextForBodyL[i] = bp.lineIdx;
+      nextForBodyT[i] = bp.tokIdx;
+      if (bp.lineIdx < 0 || bp.lineIdx >= newProg.length) {
+        canPreserve = false;
+      }
+      if (f.isWhileUntil) {
+        const cp = this.remapPos(f.condLineIdx, f.condTokIdx, oldProg, newProg, newLineMap);
+        nextForCondL[i] = cp.lineIdx;
+        nextForCondT[i] = cp.tokIdx;
+        if (!cp.exactUnchanged || cp.lineIdx < 0 || cp.lineIdx >= newProg.length) {
+          canPreserve = false;
+        }
+      } else {
+        nextForCondL[i] = f.condLineIdx;
+        nextForCondT[i] = f.condTokIdx;
+      }
+    }
+
+    // Remap active inline modifier loop frames
+    const nextModL = new Array<i32>(this.modLoops.length);
+    const nextModAfterL = new Array<i32>(this.modLoops.length);
+    const nextModAfterT = new Array<i32>(this.modLoops.length);
+    for (let i = 0; i < this.modLoops.length; i++) {
+      const m = this.modLoops[i];
+      if (!m.active) {
+        nextModL[i] = m.lineIdx;
+        nextModAfterL[i] = m.resumeAfterLineIdx;
+        nextModAfterT[i] = m.resumeAfterTokIdx;
+        continue;
+      }
+      const lp = this.remapPos(m.lineIdx, m.stmtStartTok, oldProg, newProg, newLineMap);
+      nextModL[i] = lp.lineIdx;
+      if (!lp.exactUnchanged || lp.lineIdx < 0 || lp.lineIdx >= newProg.length) {
+        canPreserve = false;
+      }
+      const ap = this.remapPos(m.resumeAfterLineIdx, m.resumeAfterTokIdx, oldProg, newProg, newLineMap);
+      nextModAfterL[i] = ap.lineIdx;
+      nextModAfterT[i] = ap.tokIdx;
+    }
+
+    // Remap GOSUB stack
+    const nextGosubL = new Array<i32>(this.gosubStack.length);
+    const nextGosubT = new Array<i32>(this.gosubStack.length);
+    for (let i = 0; i < this.gosubStack.length; i++) {
+      const g = this.gosubStack[i];
+      const rp = this.remapPos(g.returnLineIdx, g.returnTokIdx, oldProg, newProg, newLineMap);
+      nextGosubL[i] = rp.lineIdx;
+      nextGosubT[i] = rp.tokIdx;
+    }
+
+    // Remap DEF FN call stack
+    const nextFnL = new Array<i32>(this.fnStack.length);
+    const nextFnT = new Array<i32>(this.fnStack.length);
+    for (let i = 0; i < this.fnStack.length; i++) {
+      const fc = this.fnStack[i];
+      const rp = this.remapPos(fc.returnLineIdx, fc.returnTokIdx, oldProg, newProg, newLineMap);
+      nextFnL[i] = rp.lineIdx;
+      nextFnT[i] = rp.tokIdx;
+    }
+
+    // Remap active INPUT continuation position
+    let nextInputL = this.inputState.nextLineIdx;
+    let nextInputT = this.inputState.nextTokIdx;
+    if (this.inputState.active) {
+      const ip = this.remapPos(
+        this.inputState.nextLineIdx,
+        this.inputState.nextTokIdx,
+        oldProg,
+        newProg,
+        newLineMap
+      );
+      nextInputL = ip.lineIdx;
+      nextInputT = ip.tokIdx;
+    }
+
+    // Remap ON ERROR RESUME line
+    let nextErrL = this.errLineIdx;
+    let nextErrT = this.errTokIdx;
+    if (this.errLineIdx >= 0) {
+      const ep = this.remapPos(this.errLineIdx, this.errTokIdx, oldProg, newProg, newLineMap);
+      nextErrL = ep.lineIdx;
+      nextErrT = ep.tokIdx;
+    }
+
+    if (!canPreserve) {
+      this.loadProgram(source);
+      this.startRun(-1);
+      return HOTRELOAD_RESTARTED;
+    }
+
+    // Commit live hot-patch
+    this.program = newProg;
+    this.lineMap = newLineMap;
+    this.pcLineIdx = newPc.lineIdx;
+    this.pcTokIdx = newPc.tokIdx;
+
+    for (let i = 0; i < this.forStack.length; i++) {
+      this.forStack[i].bodyLineIdx = nextForBodyL[i];
+      this.forStack[i].bodyTokIdx = nextForBodyT[i];
+      this.forStack[i].condLineIdx = nextForCondL[i];
+      this.forStack[i].condTokIdx = nextForCondT[i];
+    }
+    for (let i = 0; i < this.modLoops.length; i++) {
+      this.modLoops[i].lineIdx = nextModL[i];
+      this.modLoops[i].resumeAfterLineIdx = nextModAfterL[i];
+      this.modLoops[i].resumeAfterTokIdx = nextModAfterT[i];
+    }
+    for (let i = 0; i < this.gosubStack.length; i++) {
+      this.gosubStack[i].returnLineIdx = nextGosubL[i];
+      this.gosubStack[i].returnTokIdx = nextGosubT[i];
+    }
+    for (let i = 0; i < this.fnStack.length; i++) {
+      this.fnStack[i].returnLineIdx = nextFnL[i];
+      this.fnStack[i].returnTokIdx = nextFnT[i];
+    }
+    if (this.inputState.active) {
+      this.inputState.nextLineIdx = nextInputL;
+      this.inputState.nextTokIdx = nextInputT;
+    }
+    if (this.errLineIdx >= 0) {
+      this.errLineIdx = nextErrL;
+      this.errTokIdx = nextErrT;
+    }
+    if (this.onErrorLine > 0 && !newLineMap.has(this.onErrorLine)) {
+      this.onErrorLine = 0;
+    }
+
+    this.prescanProgram();
+    if (this.dataCursor > this.dataItems.length) {
+      this.dataCursor = this.dataItems.length;
+    }
+    return HOTRELOAD_PRESERVED;
   }
 
   insertOrDeleteLine(lineNum: i32, rawText: string): void {

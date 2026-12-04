@@ -11,6 +11,13 @@ export const STATUS = {
   ERROR: 6,
 };
 
+export const HOTRELOAD = {
+  EMPTY: 0,
+  UPDATED_IDLE: 1,
+  PRESERVED: 2,
+  RESTARTED: 3,
+};
+
 export class WasmBasicHarness {
   constructor(instance) {
     this.exports = instance.exports;
@@ -71,6 +78,19 @@ export class WasmBasicHarness {
   loadProgram(src) {
     const len = this.writeIn(src);
     return this.exports.loadProgram(len);
+  }
+
+  hotReloadProgram(src) {
+    const len = this.writeIn(src);
+    const code = this.exports.hotReloadProgram(len);
+    return {
+      code,
+      changedLines: this.exports.getHotReloadChangedLines(),
+      lineCount: this.exports.getLineCount(),
+      status: this.exports.getStatus(),
+      currentLine: this.exports.getCurrentLine(),
+      out: this.drainOut(),
+    };
   }
 
   evalLine(line) {

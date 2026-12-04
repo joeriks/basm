@@ -75,6 +75,17 @@ export function loadProgram(byteLen: i32): i32 {
   return count;
 }
 
+export function hotReloadProgram(byteLen: i32): i32 {
+  const src = decodeInBuf(byteLen);
+  const code = vm.hotReloadProgram(src);
+  flushVmOut();
+  return code;
+}
+
+export function getHotReloadChangedLines(): i32 {
+  return vm.lastHotReloadChangedLines;
+}
+
 export function evalLine(byteLen: i32): i32 {
   const line = decodeInBuf(byteLen);
   const st = vm.evalLine(line);

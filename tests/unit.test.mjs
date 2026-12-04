@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WasmBasicHarness, STATUS } from './harness.mjs';
+import { WasmBasicHarness, STATUS, HOTRELOAD } from './harness.mjs';
 import {
   isProgramEditCommand,
   isFullscreenActive,
@@ -24,6 +24,8 @@ import {
   computeNextLineNumber,
   countUnnumberedCodeLines,
   clampSplitPercent,
+  EDITOR_HOT_RELOAD_DEBOUNCE_MS,
+  shouldAutoRunOnHotReload,
 } from '../public/terminal_editor.js';
 
 test('Arithmetic, precedence, scientific notation, and relational operators', async () => {
@@ -855,6 +857,23 @@ test('TerminalCodeEditor navigates with arrows, edits text, adds numbered lines,
   assert.equal(clampSplitPercent(90), 75);
   assert.equal(clampSplitPercent(50), 50);
   assert.equal(clampSplitPercent('abc'), 50);
+  assert.ok(EDITOR_HOT_RELOAD_DEBOUNCE_MS > 0);
+  assert.equal(
+    shouldAutoRunOnHotReload({ hotReloadEnabled: true, workspaceMode: 'split', loadedLineCount: 2 }),
+    true
+  );
+  assert.equal(
+    shouldAutoRunOnHotReload({ hotReloadEnabled: false, workspaceMode: 'split', loadedLineCount: 2 }),
+    false
+  );
+  assert.equal(
+    shouldAutoRunOnHotReload({ hotReloadEnabled: true, workspaceMode: 'edit', loadedLineCount: 2 }),
+    false
+  );
+  assert.equal(
+    shouldAutoRunOnHotReload({ hotReloadEnabled: true, workspaceMode: 'split', loadedLineCount: 0 }),
+    false
+  );
 
   // Navigation, preferredCol, editing, auto-numbered Enter, Backspace/Delete, Tab, Ctrl+D
   const ed = new TerminalCodeEditor('10 LET A=1\n20 END');
@@ -978,4 +997,192 @@ test('LIFE (life.bas) simulates Conway Game of Life Blinker oscillation and VT05
   assert.deepEqual(starRows(frames[1]).map((l) => l.trim()), ['*', '*', '*']);
   // Gen 2: back to horizontal '***' on 1 row
   assert.deepEqual(starRows(frames[2]).map((l) => l.trim()), ['***']);
+});
+
+test('WASM hotReloadProgram live-patches running code, preserves variables/stacks/INPUT, and falls back safely', async () => {
+  const vm = await WasmBasicHarness.create();
+
+  // 1) Live loop continuation with preserved variables, arrays, and inserted line
+  vm.loadProgram(`
+10 X=0: DIM A(2): A(1)=99
+20 X=X+1: PRINT "V1:";X;A(1)
+30 SLEEP 0.1
+40 GOTO 20
+`);
+  let st = vm.exports.startRun(-1);
+  let out = vm.drainOut();
+  let sleeps = 0;
+  while (sleeps < 2) {
+    if (st === STATUS.RUNNING) {
+      st = vm.exports.step(1000);
+      out += vm.drainOut();
+    } else if (st === STATUS.SLEEPING) {
+      sleeps++;
+      if (sleeps < 2) {
+        st = vm.exports.contRun();
+        out += vm.drainOut();
+      } else {
+        break;
+      }
+    } else {
+      break;
+    }
+  }
+  assert.equal(st, STATUS.SLEEPING);
+  assert.match(out, /V1:\s*2\s+99/);
+
+  // Empty source while active must NOT clobber the running program
+  const emptyRes = vm.hotReloadProgram('non-numbered draft');
+  assert.equal(emptyRes.code, HOTRELOAD.EMPTY);
+  assert.equal(emptyRes.status, STATUS.SLEEPING);
+
+  // Hot-patch line 20 + insert line 25 while sleeping
+  const patch1 = vm.hotReloadProgram(`
+10 X=0: DIM A(2): A(1)=99
+20 X=X+1: PRINT "V2:";X;A(1)
+25 PRINT "NEW";X
+30 SLEEP 0.1
+40 GOTO 20
+`);
+  assert.equal(patch1.code, HOTRELOAD.PRESERVED);
+  assert.equal(patch1.changedLines, 2);
+  assert.equal(patch1.status, STATUS.SLEEPING);
+
+  st = vm.exports.contRun();
+  out = vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(1000);
+    out += vm.drainOut();
+    if (st === STATUS.SLEEPING) break;
+  }
+  assert.match(out, /V2:\s*3\s+99/);
+  assert.match(out, /NEW\s*3/);
+
+  // 2) FOR/NEXT and GOSUB/RETURN stack remapping when lines are inserted above
+  vm.init();
+  vm.loadProgram(`
+10 FOR I=1 TO 4
+20 GOSUB 100
+30 NEXT I
+40 END
+100 PRINT "A";I
+110 STOP
+120 RETURN
+`);
+  st = vm.exports.startRun(-1);
+  let sOut = vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(1000);
+    sOut += vm.drainOut();
+  }
+  assert.equal(st, STATUS.STOPPED);
+  assert.match(sOut, /A 1/);
+
+  const patch2 = vm.hotReloadProgram(`
+5 REM SHIFT ALL INDICES
+10 FOR I=1 TO 4
+20 GOSUB 100
+25 PRINT "POST";I
+30 NEXT I
+40 END
+90 REM SHIFT SUBROUTINE
+100 PRINT "B";I
+110 REM REMOVED STOP
+120 RETURN
+`);
+  assert.equal(patch2.code, HOTRELOAD.PRESERVED);
+  assert.equal(patch2.status, STATUS.STOPPED);
+  st = vm.exports.contRun();
+  sOut = vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(2000);
+    sOut += vm.drainOut();
+  }
+  assert.equal(st, STATUS.HALTED);
+  assert.equal(sOut.includes('B 2'), true);
+  assert.equal(sOut.includes('POST 2'), true);
+  assert.equal(sOut.includes('POST 4'), true);
+
+  // 3) Live NEED_INPUT state preservation
+  vm.init();
+  vm.loadProgram(`
+10 INPUT "NUM";N
+20 PRINT "OUT=";N*2
+30 END
+`);
+  st = vm.exports.startRun(-1);
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(1000);
+    vm.drainOut();
+  }
+  assert.equal(st, STATUS.NEED_INPUT);
+  const patch3 = vm.hotReloadProgram(`
+10 INPUT "NUM";N
+20 PRINT "OUT=";N*10
+30 END
+`);
+  assert.equal(patch3.code, HOTRELOAD.PRESERVED);
+  assert.equal(patch3.status, STATUS.NEED_INPUT);
+  const inLen = vm.writeIn('7');
+  st = vm.exports.provideInput(inLen);
+  let inOut = vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(1000);
+    inOut += vm.drainOut();
+  }
+  assert.equal(st, STATUS.HALTED);
+  assert.equal(inOut.trim(), 'OUT= 70');
+
+  // 4) BILSPEL live sprite hot-patch while driving (STEPS stays 1 -> 2, not reset!)
+  vm.init();
+  const bilSrc = fs.readFileSync('public/examples/bilspel.bas', 'utf8');
+  vm.loadProgram(bilSrc);
+  st = vm.exports.startRun(-1);
+  vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(2000);
+    vm.drainOut();
+  }
+  assert.equal(st, STATUS.SLEEPING);
+  vm.exports.pushKey('S'.charCodeAt(0));
+  st = vm.exports.contRun();
+  vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(2000);
+    vm.drainOut();
+  }
+  assert.equal(st, STATUS.SLEEPING);
+  const patchedBil = bilSrc.replaceAll('"+"', '"@"');
+  const patch4 = vm.hotReloadProgram(patchedBil);
+  assert.equal(patch4.code, HOTRELOAD.PRESERVED);
+  st = vm.exports.contRun();
+  let bilFrame = vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(2000);
+    bilFrame += vm.drainOut();
+  }
+  assert.match(bilFrame, /STEG:\s*2\b/);
+  assert.equal(bilFrame.includes('@'), true);
+
+  // 5) Active inline modifier loop edited on the same line -> clean RESTARTED fallback
+  vm.init();
+  vm.loadProgram(`
+10 X=0
+20 X=X+1 \\ SLEEP 0.1 WHILE X<5
+30 END
+`);
+  st = vm.exports.startRun(-1);
+  vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(500);
+    vm.drainOut();
+  }
+  assert.equal(st, STATUS.SLEEPING);
+  const patch5 = vm.hotReloadProgram(`
+10 X=0
+20 X=X+2 \\ SLEEP 0.1 WHILE X<10
+30 END
+`);
+  assert.equal(patch5.code, HOTRELOAD.RESTARTED);
+  assert.equal(vm.exports.getLineCount(), 3);
 });

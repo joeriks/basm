@@ -57,6 +57,17 @@ declare namespace __AdaptedExports {
    */
   export function loadProgram(byteLen: number): number;
   /**
+   * assembly/index/hotReloadProgram
+   * @param byteLen `i32`
+   * @returns `i32`
+   */
+  export function hotReloadProgram(byteLen: number): number;
+  /**
+   * assembly/index/getHotReloadChangedLines
+   * @returns `i32`
+   */
+  export function getHotReloadChangedLines(): number;
+  /**
    * assembly/index/evalLine
    * @param byteLen `i32`
    * @returns `i32`

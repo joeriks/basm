@@ -19,6 +19,9 @@ import {
   TerminalCodeEditor,
   countUnnumberedCodeLines,
   clampSplitPercent,
+  EDITOR_HOT_RELOAD_DEBOUNCE_MS,
+  HOTRELOAD_CODE,
+  shouldAutoRunOnHotReload,
 } from './terminal_editor.js';
 
 const STATUS = {
@@ -110,6 +113,8 @@ class BasicTerminalApp {
     this.termEditor = new TerminalCodeEditor('');
     this.workspaceMode = 'terminal'; // 'terminal' | 'edit' | 'split'
     this.splitLeftPct = clampSplitPercent(localStorage.getItem('basic_split_left') || 50);
+    this.editorHotReload = localStorage.getItem('basic_editor_hotreload') === 'on';
+    this.editHotReloadTimer = 0;
     this.editConfirmDiscard = false;
     this.editFlashMsg = '';
     this.editFlashWarn = false;
@@ -181,6 +186,7 @@ class BasicTerminalApp {
     this.termEditorDirty = document.getElementById('termEditorDirty');
     this.btnTermEditRun = document.getElementById('btnTermEditRun');
     this.btnTermEditSave = document.getElementById('btnTermEditSave');
+    this.btnTermEditHotReload = document.getElementById('btnTermEditHotReload');
     this.btnTermEditNewLine = document.getElementById('btnTermEditNewLine');
     this.btnTermEditToggleSplit = document.getElementById('btnTermEditToggleSplit');
     this.btnTermEditClose = document.getElementById('btnTermEditClose');
@@ -206,6 +212,7 @@ class BasicTerminalApp {
     this.btnFontAuto.classList.toggle('active', this.fontAuto);
     this.setAutocompleteEnabled(this.autocompleteEnabled);
     this.applySplitPercent(this.splitLeftPct, false);
+    this.setEditorHotReload(this.editorHotReload, false);
     this.setFontSize(this.fontSize);
   }
 
@@ -645,7 +652,9 @@ class BasicTerminalApp {
       this.inputLine = '';
       this.cursorPos = 0;
       this.renderInputLine();
-      this.stageEl.focus();
+      if (!this.isEditorFocused()) {
+        this.stageEl.focus();
+      }
       return;
     }
 
@@ -722,6 +731,159 @@ class BasicTerminalApp {
     return n > 0 ? `${n} rader i minnet` : 'Nytt program';
   }
 
+  isEditorFocused() {
+    return Boolean(
+      this.workspaceMode !== 'terminal' &&
+        this.terminalEditorEl &&
+        (document.activeElement === this.terminalEditorEl ||
+          this.terminalEditorEl.contains(document.activeElement))
+    );
+  }
+
+  cancelEditHotReloadTimer() {
+    if (this.editHotReloadTimer) {
+      clearTimeout(this.editHotReloadTimer);
+      this.editHotReloadTimer = 0;
+    }
+  }
+
+  setEditorHotReload(enabled, persist = true) {
+    this.editorHotReload = Boolean(enabled);
+    if (persist) {
+      localStorage.setItem('basic_editor_hotreload', this.editorHotReload ? 'on' : 'off');
+    }
+    if (this.btnTermEditHotReload) {
+      this.btnTermEditHotReload.classList.toggle('active', this.editorHotReload);
+      this.btnTermEditHotReload.setAttribute('aria-pressed', String(this.editorHotReload));
+      this.btnTermEditHotReload.textContent = this.editorHotReload ? 'Hotreload: PÅ' : 'Hotreload';
+    }
+    if (!this.editorHotReload) {
+      this.cancelEditHotReloadTimer();
+      if (this.workspaceMode !== 'terminal' && this.editFlashMsg.startsWith('⚡ Hotreload')) {
+        this.editFlashMsg = '';
+        this.editFlashWarn = false;
+        this.renderEditMode();
+      }
+      return;
+    }
+    if (this.workspaceMode !== 'terminal') {
+      if (this.termEditor.dirty) {
+        this.applyEditorHotReload();
+      } else {
+        this.editFlashMsg = '⚡ Hotreload aktiv (uppdaterar automatiskt)';
+        this.editFlashWarn = false;
+        this.renderEditMode();
+      }
+    }
+  }
+
+  scheduleEditorHotReload() {
+    if (!this.editorHotReload || this.workspaceMode === 'terminal') return;
+    this.cancelEditHotReloadTimer();
+    this.editHotReloadTimer = setTimeout(() => {
+      this.editHotReloadTimer = 0;
+      this.applyEditorHotReload();
+    }, EDITOR_HOT_RELOAD_DEBOUNCE_MS);
+  }
+
+  commitTermEditorToWasm() {
+    const src = this.termEditor.getText();
+    const unnumbered = countUnnumberedCodeLines(this.termEditor.lines);
+    const len = this.writeInBuf(src);
+    const count = this.wasm.loadProgram(len);
+    this.termEditor.dirty = false;
+    this.editConfirmDiscard = false;
+    this.syncEditorFromWasm();
+    return { count, unnumbered };
+  }
+
+  applyEditorHotReload() {
+    if (!this.wasm || !this.editorHotReload || this.workspaceMode === 'terminal') return;
+    const src = this.termEditor.getText();
+    const unnumbered = countUnnumberedCodeLines(this.termEditor.lines);
+    const len = this.writeInBuf(src);
+    const code = this.wasm.hotReloadProgram(len);
+    const count = this.wasm.getLineCount();
+    const changed =
+      typeof this.wasm.getHotReloadChangedLines === 'function'
+        ? this.wasm.getHotReloadChangedLines()
+        : 0;
+    const curLine = this.wasm.getCurrentLine();
+
+    if (code === HOTRELOAD_CODE.EMPTY) {
+      this.editFlashWarn = true;
+      this.editFlashMsg =
+        '⚡ WASM Hotreload: väntar på giltigt radnummer (aktivt program fortsätter)';
+      this.renderEditMode();
+      return;
+    }
+
+    this.termEditor.dirty = false;
+    this.editConfirmDiscard = false;
+    this.syncEditorFromWasm();
+
+    if (code === HOTRELOAD_CODE.PRESERVED) {
+      const out = this.drainWasmOut();
+      if (out) this.appendOutput(out);
+      const st = this.wasm.getStatus();
+      this.updateStatusBadge();
+      if ((st === STATUS.RUNNING || st === STATUS.SLEEPING) && !this.rafId && !this.sleepTimer) {
+        this.scheduleExecution();
+      }
+      this.editFlashWarn = unnumbered > 0;
+      const lineInfo = curLine > 0 ? `, fortsätter rad ${curLine}` : '';
+      this.editFlashMsg =
+        unnumbered > 0
+          ? `⚡ WASM live-patch (${changed} ändr.${lineInfo}) · Obs: ${unnumbered} rad(er) saknar radnummer`
+          : `⚡ WASM Hotreload: live-patchad (${changed} ändr.${lineInfo})`;
+      this.renderEditMode();
+      return;
+    }
+
+    if (code === HOTRELOAD_CODE.RESTARTED) {
+      this.cancelTimers();
+      this.clearTerminalScreen();
+      this.appendOutput(`[WASM HOTRELOAD] Strukturell ändring → omstartad (${count} RADER)\nRUN\n`);
+      const out = this.drainWasmOut();
+      if (out) this.appendOutput(out);
+      this.scheduleExecution();
+      this.editFlashWarn = unnumbered > 0;
+      this.editFlashMsg = `⚡ WASM Hotreload: omstartad (${count} rader)`;
+      this.renderEditMode();
+      return;
+    }
+
+    // HOTRELOAD_CODE.UPDATED_IDLE
+    if (
+      shouldAutoRunOnHotReload({
+        hotReloadEnabled: this.editorHotReload,
+        workspaceMode: this.workspaceMode,
+        loadedLineCount: count,
+      })
+    ) {
+      this.cancelTimers();
+      this.clearTerminalScreen();
+      this.appendOutput(`[WASM HOTRELOAD] ${this.getProgramLabel()} (${count} RADER)\nRUN\n`);
+      this.wasm.startRun(-1);
+      const out = this.drainWasmOut();
+      if (out) this.appendOutput(out);
+      this.scheduleExecution();
+    }
+
+    this.editFlashWarn = unnumbered > 0 || count === 0;
+    if (unnumbered > 0) {
+      this.editFlashMsg = `⚡ WASM Hotreload (${count} rader) · Obs: ${unnumbered} rad(er) saknar radnummer`;
+    } else if (count === 0) {
+      this.editFlashMsg = '⚡ WASM Hotreload: väntar på giltigt radnummer';
+    } else {
+      this.editFlashMsg =
+        this.workspaceMode === 'split'
+          ? `⚡ WASM Hotreload: körs live (${count} rader)`
+          : `⚡ WASM Hotreload: uppdaterad (${count} rader)`;
+    }
+    this.renderEditMode();
+  }
+
   setWorkspaceMode(mode, { force = false, preserveBuffer = false, focusTarget = null } = {}) {
     if (mode !== 'terminal' && mode !== 'edit' && mode !== 'split') return;
 
@@ -756,6 +918,7 @@ class BasicTerminalApp {
         this.editFlashWarn = false;
       }
     } else {
+      this.cancelEditHotReloadTimer();
       this.editConfirmDiscard = false;
       this.editFlashMsg = '';
       this.editFlashWarn = false;
@@ -803,13 +966,8 @@ class BasicTerminalApp {
 
   saveEditMode(autoRun = false) {
     if (!this.wasm) return;
-    const src = this.termEditor.getText();
-    const unnumbered = countUnnumberedCodeLines(this.termEditor.lines);
-    const len = this.writeInBuf(src);
-    const count = this.wasm.loadProgram(len);
-    this.termEditor.dirty = false;
-    this.editConfirmDiscard = false;
-    this.syncEditorFromWasm();
+    this.cancelEditHotReloadTimer();
+    const { count, unnumbered } = this.commitTermEditorToWasm();
 
     if (autoRun) {
       this.editFlashMsg = '';
@@ -905,6 +1063,7 @@ class BasicTerminalApp {
   async loadGameEntry(entry, autoRun) {
     this.closeAllDrawers();
     this.cancelTimers();
+    this.cancelEditHotReloadTimer();
     try {
       const res = await fetch(`${this.getEntryUrl(entry)}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -953,37 +1112,58 @@ class BasicTerminalApp {
       return;
     }
     const entry = this.currentGame;
-    this.cancelTimers();
+    this.cancelEditHotReloadTimer();
     try {
       const res = await fetch(`${this.getEntryUrl(entry)}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const src = await res.text();
       const len = this.writeInBuf(src);
-      this.wasm.loadProgram(len);
+      let hrCode = HOTRELOAD_CODE.UPDATED_IDLE;
+      if (autoRun && typeof this.wasm.hotReloadProgram === 'function') {
+        hrCode = this.wasm.hotReloadProgram(len);
+      } else {
+        this.cancelTimers();
+        this.wasm.loadProgram(len);
+      }
       this.syncEditorFromWasm();
       if (this.workspaceMode !== 'terminal') {
         this.termEditor.loadText(this.exportWasmProgram());
-        this.editFlashMsg = `${prefix} ${entry.filename} omladdad`;
+        this.editFlashMsg =
+          hrCode === HOTRELOAD_CODE.PRESERVED
+            ? `${prefix} ${entry.filename} live-patchad`
+            : `${prefix} ${entry.filename} omladdad`;
         this.editFlashWarn = false;
         this.editConfirmDiscard = false;
         this.renderEditMode();
       }
-      if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
-        this.appendOutput('\n');
-      }
-      this.appendOutput(
-        `${prefix} ${entry.filename} (${this.wasm.getLineCount()} RADER, UTAN WASM-OMLADDNING)\n`
-      );
-      if (autoRun) {
-        this.appendOutput('RUN\n');
-        this.wasm.startRun(-1);
+      if (hrCode === HOTRELOAD_CODE.PRESERVED) {
         const out = this.drainWasmOut();
         if (out) this.appendOutput(out);
-        this.scheduleExecution();
+        this.updateStatusBadge();
+        const st = this.wasm.getStatus();
+        if ((st === STATUS.RUNNING || st === STATUS.SLEEPING) && !this.rafId && !this.sleepTimer) {
+          this.scheduleExecution();
+        }
       } else {
-        this.showReadyPrompt();
+        if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
+          this.appendOutput('\n');
+        }
+        this.appendOutput(
+          `${prefix} ${entry.filename} (${this.wasm.getLineCount()} RADER, UTAN WASM-OMLADDNING)\n`
+        );
+        if (autoRun) {
+          if (hrCode !== HOTRELOAD_CODE.RESTARTED) {
+            this.appendOutput('RUN\n');
+            this.wasm.startRun(-1);
+          }
+          const out = this.drainWasmOut();
+          if (out) this.appendOutput(out);
+          this.scheduleExecution();
+        } else {
+          this.showReadyPrompt();
+        }
       }
-      if (this.workspaceMode !== 'edit') {
+      if (this.workspaceMode !== 'edit' && !this.isEditorFocused()) {
         this.stageEl.focus();
       }
     } catch (err) {
@@ -1663,6 +1843,9 @@ class BasicTerminalApp {
           this.editFlashMsg = '';
           this.editFlashWarn = false;
           this.renderEditMode();
+          if (res.action === 'edit') {
+            this.scheduleEditorHotReload();
+          }
         }
       });
     }
@@ -1901,6 +2084,7 @@ class BasicTerminalApp {
         this.editFlashMsg = '';
         this.editFlashWarn = false;
         this.renderEditMode();
+        this.scheduleEditorHotReload();
         return;
       }
       if (document.activeElement !== this.stageEl) return;
@@ -1997,6 +2181,12 @@ class BasicTerminalApp {
     if (this.btnTermEditSave) {
       this.btnTermEditSave.addEventListener('click', () => this.saveEditMode(false));
     }
+    if (this.btnTermEditHotReload) {
+      this.btnTermEditHotReload.addEventListener('click', () => {
+        this.setEditorHotReload(!this.editorHotReload, true);
+        if (this.terminalEditorEl) this.terminalEditorEl.focus();
+      });
+    }
     if (this.btnTermEditNewLine) {
       this.btnTermEditNewLine.addEventListener('click', () => {
         this.termEditor.insertLineBelow();
@@ -2004,6 +2194,7 @@ class BasicTerminalApp {
         this.editFlashMsg = '';
         this.editFlashWarn = false;
         this.renderEditMode();
+        this.scheduleEditorHotReload();
         if (this.terminalEditorEl) this.terminalEditorEl.focus();
       });
     }
