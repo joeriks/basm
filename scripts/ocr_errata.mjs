@@ -119,6 +119,18 @@ export const OCR_ERRATA = {
     { from: '118 PRINT CHR$(48+P+B)', to: '118 PRINT CHR$(48+P+B);', note: 'Missing semicolon in digit-by-digit payout print' },
     { from: '234 PRINT "COALTOWN   "k', to: '234 PRINT "COALTOWN   ";', note: 'OCR k for ; (printed 0 and newline before 30 :1)' },
   ],
+  'life.bas': [
+    { from: '3 X1%=1,Y1%=1: X2%=24%: Y2%=70%', to: '3 X1%=1:Y1%=1: X2%=24%: Y2%=70%', note: 'OCR comma for colon in X1%=1:Y1%=1' },
+    { from: '10 DIM AX(24%,70%),B$(24%)', to: '10 DIM A%(24%,70%),B$(24%)', note: 'OCR AX for A%' },
+    { from: '160 IF MID$(B$(X%),Y%,1)<>" " THEN A%(X1%+XX%,Y1%+YY%)=1:P%=P%+1', to: '160 IF MID$(B$(X%),Y%,1)<>" " THEN A%(X1%+X%,Y1%+Y%)=1:P%=P%+1', note: 'OCR XX%/YY% for X%/Y%' },
+    { from: '215 X3%=24%:Y3%=70%:X4,Y4%=1:P%=0%', to: '215 X3%=24%:Y3%=70%:X4%,Y4%=1:P%=0%', note: 'Missing % on X4%' },
+    { from: '253 IF AX(X%,Y%)=2% THEN A%(X%,Y%)=0%:GO TO 270', to: '253 IF A%(X%,Y%)=2% THEN A%(X%,Y%)=0%:GO TO 270', note: 'OCR AX for A%' },
+    { from: '256 IF AX(X%,Y%)=3% THEN A%(X%,Y%)=1:GO TO 261', to: '256 IF A%(X%,Y%)=3% THEN A%(X%,Y%)=1:GO TO 261', note: 'OCR AX for A%' },
+    { from: '260 IF AX(X%,Y%)<>1 THEN 270', to: '260 IF A%(X%,Y%)<>1 THEN 270', note: 'OCR AX for A%' },
+    { from: '299 X1%=X3%:Y1%=X4%:Y1%=Y3%:Y2%=Y4%', to: '299 X1%=X3%:X2%=X4%:Y1%=Y3%:Y2%=Y4%', note: 'OCR Y1%=X4% for X2%=X4%' },
+    { from: '550 IF A%(I%,J%)=1% OR AX(I%,J%)=2% THEN C%=C%+1%', to: '550 IF A%(I%,J%)=1% OR A%(I%,J%)=2% THEN C%=C%+1%', note: 'OCR AX for A%' },
+    { from: '580 IF AX(X%,Y%)=0% THEN 610', to: '580 IF A%(X%,Y%)=0% THEN 610', note: 'OCR AX for A%' },
+  ],
   'life2.bas': [
     { from: '519 FORB=1T02:LETP1=3:IFB=2THENLET P1=30', to: '519 FOR B=1 TO 2:LETP1=3:IFB=2THENLET P1=30', note: 'OCR T02 for TO 2' },
     { from: '535 FORK1=1T03:GOSUB700', to: '535 FOR K1=1 TO 3:GOSUB700', note: 'OCR T03 for TO 3' },

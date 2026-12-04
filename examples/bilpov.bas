@@ -1,0 +1,145 @@
+10 REM === BILPOV ===
+20 REM POV-bilspel i 3D-perspektiv med enkel ASCII.
+30 REM Styr: A/D eller vanster/hogerpil. Gas/broms: W/S. Q=slut.
+40 DIM M$(3), EX(3), ER(3), ES(3), SG(8), SL(8), SN$(8)
+50 FOR I=1 TO 3: READ M$(I): NEXT I
+60 FOR I=1 TO 8: READ SG(I), SL(I), SN$(I): NEXT I
+70 SCORE=0: LAP=1: SHIELD=3
+80 SPD=105: PX=0: CURVE=0: BG=10
+90 ZPOS=0: SEG=1: SEGD=0: ST=0: MT=0: MSG$="KOR!"
+100 EX(1)=-0.55: ER(1)=3.5: ES(1)=78
+110 EX(2)=0.55:  ER(2)=6.8: ES(2)=90
+120 EX(3)=-0.45: ER(3)=10.2: ES(3)=72
+130 CLS
+140 REM --- HUD-rad (max 64 tecken) ---
+150 SP$=RIGHT$("   "+STR$(INT(SPD)),4)
+160 SC$=RIGHT$("     "+STR$(INT(SCORE)),6)
+170 SH$=STRING$(SHIELD,"#")+STRING$(3-SHIELD,".")
+180 H$="POV RACER  FART:"+SP$+" KM/H  VARV:"+MID$(STR$(LAP),2,1)+"/3  SKOLD:"+SH$+"  P:"+SC$
+190 PRINT LEFT$(H$,64)
+200 REM --- Himmel, vaxelkurva & bergshorisont (4 rader) ---
+210 SIGN$="--- RAKT ---"
+220 IF SG(SEG)<-0.3 THEN SIGN$="<<< VANSTER "
+230 IF SG(SEG)>0.3 THEN SIGN$=">>> HOGER   "
+240 L$=STRING$(64," ")
+250 XP=INT(48-BG*0.4): SUB$="(O)": GOSUB 900
+260 XP=3: SUB$=SIGN$: GOSUB 900
+270 IF MT>0 THEN XP=24: SUB$=MSG$: GOSUB 900
+280 PRINT L$
+290 BO=INT(BG)-INT(INT(BG)/32)*32
+300 IF BO<0 THEN BO=BO+32
+310 FOR I=1 TO 3
+320   PRINT MID$(M$(I),BO+1,64)
+330 NEXT I
+340 REM --- 3D-perspektivvag (13 skanningsrader) ---
+350 FOR R=1 TO 13
+360   P=R/13: D=(1-P)*(1-P)
+370   HW=INT(3+P*17)
+380   CX=INT(32+CURVE*D*22-PX*P*18)
+390   LX=CX-HW: RX=CX+HW
+400   FZ=ZPOS+14/(R+1.5)
+410   BI=INT(FZ)-INT(INT(FZ)/2)*2
+420   G$=".": IF BI=1 THEN G$=","
+430   K$="#": IF BI=1 THEN K$="="
+440   KW=1: IF R>=6 THEN KW=2
+450   L$=STRING$(64,G$)
+460   INW=RX-LX-1: IF INW<1 THEN INW=1
+470   RD$=STRING$(KW,K$)+"/"+STRING$(INW," ")+"\"+STRING$(KW,K$)
+480   REM Streckad mittlinje eller malflagga
+490   CHK=0: IF SEG=1 AND SEGD<6 AND R>=9 AND BI=0 THEN CHK=1
+500   IF CHK=1 THEN F$=STRING$(INW,"="): RD$=STRING$(KW,K$)+"/"+F$+"\"+STRING$(KW,K$): GOTO 520
+510   IF BI=0 AND INW>=3 THEN MP=KW+1+INT(INW/2): RD$=LEFT$(RD$,MP)+"|"+MID$(RD$,MP+2)
+520   XP=LX-KW: SUB$=RD$: GOSUB 900
+530   REM Kantstolpar/trad vart 4:e djupband
+540   B4=INT(FZ)-INT(INT(FZ)/4)*4
+550   IF B4=0 AND R>=3 AND R>=8 THEN XP=LX-KW-4: SUB$="T": GOSUB 900: XP=RX+KW+4: SUB$="T": GOSUB 900
+560   IF B4=0 AND R>=3 AND R<8 THEN XP=LX-KW-3: SUB$="|": GOSUB 900: XP=RX+KW+3: SUB$="|": GOSUB 900
+570   REM Rendera motbilar pa matchande skanningsrad
+580   FOR K=1 TO 3
+590     IF INT(ER(K)+0.5)<>R THEN 650
+600     CAR$="[o]"
+610     IF R>=5 AND R<=8 THEN CAR$="/==\"
+620     IF R>=9 THEN CAR$="/[===]\"
+630     EC=CX+INT(EX(K)*HW*0.72)-INT(LEN(CAR$)/2)
+640     XP=EC: SUB$=CAR$: GOSUB 900
+650   NEXT K
+660   PRINT L$
+670 NEXT R
+680 REM --- Forarhytt, motorhuv & ratt (4 rader) ---
+690 WH$="[  -O- ]"
+700 IF ST<0 THEN WH$="[<--O  ]"
+710 IF ST>0 THEN WH$="[  O-->]"
+720 BF=INT((SPD/220)*14): IF BF<1 THEN BF=1
+730 IF BF>14 THEN BF=14
+740 BR$="["+STRING$(BF,"#")+STRING$(14-BF,".")+"]"
+750 ST$=NUM1$(INT(ZPOS))
+760 PRINT "/==============================================================\"
+770 L$="|  RATT: "+WH$+"   GAS: "+BR$+"   DIST:"+RIGHT$("    "+ST$,4)
+780 PRINT LEFT$(L$+SPACE$(64),63)+"|"
+790 PRINT "|  STYR: PILAR / A,D    GAS/BROMS: W,S    Q = AVSLUTA          |"
+800 PRINT "\==============================================================/"
+810 REM --- Las input och uppdatera fysik ---
+820 SLEEP 0.08
+830 ST=0: K$=""
+840 K2$=INKEY$
+850 IF K2$="" THEN 880
+860 K$=K2$
+870 GOTO 840
+880 IF K$="Q" OR K$="q" THEN 970
+890 GOTO 920
+900 REM --- Subrutin: lagg SUB$ i L$(1..64) pa XP ---
+901 IF SUB$="" THEN RETURN
+902 XP=INT(XP): IF XP<1 THEN D1=2-XP: SUB$=MID$(SUB$,D1): XP=1
+903 IF SUB$="" OR XP>64 THEN RETURN
+904 IF XP+LEN(SUB$)-1>64 THEN SUB$=LEFT$(SUB$,65-XP)
+905 L$=LEFT$(L$,XP-1)+SUB$+MID$(L$,XP+LEN(SUB$))
+906 RETURN
+920 REM --- Styrning, fart & bandata ---
+922 IF K$="A" OR K$="a" THEN PX=PX-0.16: ST=-1
+924 IF K$="D" OR K$="d" THEN PX=PX+0.16: ST=1
+926 IF K$="W" OR K$="w" THEN SPD=SPD+22
+928 IF K$="S" OR K$="s" THEN SPD=SPD-28
+930 IF K$="" AND SPD>95 THEN SPD=SPD-1.5
+931 IF K$="" AND SPD<95 THEN SPD=SPD+2.5
+932 IF SPD<40 THEN SPD=40
+934 IF SPD>220 THEN SPD=220
+936 IF MT>0 THEN MT=MT-1
+938 CURVE=CURVE+(SG(SEG)-CURVE)*0.18
+940 BG=BG+CURVE*(SPD/120)*0.9
+942 PX=PX-CURVE*(SPD/220)*0.085
+944 DZ=SPD*0.022: ZPOS=ZPOS+DZ: SEGD=SEGD+DZ
+946 SCORE=SCORE+INT(SPD/35)
+948 IF ABS(PX)>1.05 THEN SPD=SPD*0.92: MSG$="OFF-ROAD!": MT=3
+950 IF ABS(PX)>1.45 THEN PRINT CHR$(7);: PX=SGN(PX)*1.20: SHIELD=SHIELD-1: SPD=65: MSG$="* BARRIAR! *": MT=6
+951 IF SHIELD<=0 THEN 985
+952 IF SEGD>=SL(SEG) THEN SEGD=SEGD-SL(SEG): SEG=SEG+1: IF SEG>8 THEN SEG=1: LAP=LAP+1: PRINT CHR$(7);: MSG$="NYTT VARV!": MT=8
+953 IF LAP>3 THEN 980
+954 REM --- Uppdatera motbilar ---
+956 FOR K=1 TO 3
+958   ER(K)=ER(K)+(SPD-ES(K))*0.018
+960   IF ER(K)>=12.0 AND ER(K)<=13.3 AND ABS(EX(K)-PX)<0.36 THEN PRINT CHR$(7);: SHIELD=SHIELD-1: SPD=65: MSG$="* SMACK! *": MT=6: ER(K)=1.2: EX(K)=(INT(RND*3)-1)*0.55
+961   IF SHIELD<=0 THEN 985
+962   IF ER(K)>13.6 THEN SCORE=SCORE+100: ER(K)=1.0: EX(K)=(INT(RND*3)-1)*0.55: ES(K)=68+INT(RND*35)
+964   IF ER(K)<0.8 THEN ER(K)=1.0
+966 NEXT K
+968 GOTO 130
+970 PRINT "TACK FOR ATT DU SPELADE BILPOV! POANG:";INT(SCORE)
+975 END
+980 PRINT CHR$(7);: CLS: PRINT "GRATTIS! DU KLARADE 3 VARV I BILPOV!"
+982 GOTO 990
+985 PRINT CHR$(7);: CLS: PRINT "BILEN KRASCHADE! SKOLDARNA AR SLUT!"
+990 PRINT "SLUTPOANG:";INT(SCORE)
+992 PRINT "SPELA IGEN (J/N)";: INPUT A$
+994 IF LEFT$(A$,1)="J" OR LEFT$(A$,1)="j" THEN 70
+996 GOTO 970
+1000 DATA "      /\          /^\        /\       /\          /^\        /\       /\          /^\        /\ "
+1010 DATA "  /\ /  \  /\    /   \  /\  /  \  /\ /  \  /\    /   \  /\  /  \  /\ /  \  /\    /   \  /\  /  \"
+1020 DATA "_/  V    \/  \__/     \/  \/    \/  V    \/  \__/     \/  \/    \/  V    \/  \__/     \/  \/    "
+1030 DATA 0.0, 14, "START"
+1040 DATA 0.7, 22, "HOGER"
+1050 DATA -0.9, 24, "HARNAL V"
+1060 DATA 0.5, 18, "CHIKAN H"
+1070 DATA -0.7, 22, "S-KURVA V"
+1080 DATA 0.8, 24, "LANG H"
+1090 DATA -0.4, 16, "SLUT V"
+1100 DATA 0.0, 14, "MALRAKA"

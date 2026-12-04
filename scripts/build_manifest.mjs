@@ -9,6 +9,11 @@ const EXAMPLE_META = {
     description: 'Enkelt bilspel: styr + med piltangenter/WASD runt en X-bana med svängar',
     dialect: 'BASIC-WASM (INKEY$)',
   },
+  'bilpov.bas': {
+    title: 'BILPOV',
+    description: 'POV-bilspel i 3D-perspektiv: svängar, mottrafik, hastighet och ratt i enkel ASCII',
+    dialect: 'BASIC-WASM (INKEY$)',
+  },
 };
 
 function cleanStaleBasFiles(dir, keepSet) {

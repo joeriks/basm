@@ -284,6 +284,7 @@ export class BasicVM {
   termCols: i32;
   termRows: i32;
   screenClearedFlag: i32;
+  vt05HomePending: bool;
 
   // Active expression parser cursor
   exprTokens: Array<Token>;
@@ -349,6 +350,7 @@ export class BasicVM {
     this.termCols = 80;
     this.termRows = 24;
     this.screenClearedFlag = 0;
+    this.vt05HomePending = false;
 
     this.exprTokens = new Array<Token>();
     this.exprPos = 0;
@@ -369,6 +371,7 @@ export class BasicVM {
     this.termCols = 80;
     this.termRows = 24;
     this.screenClearedFlag = 0;
+    this.vt05HomePending = false;
     this.keyQueue = new Array<i32>();
     this.status = STATUS_IDLE;
   }
@@ -534,6 +537,16 @@ export class BasicVM {
     this.chainTarget = "";
     this.charInputQueue = new Array<i32>();
     this.keyQueue = new Array<i32>();
+    this.vt05HomePending = false;
+  }
+
+  flushPendingVt05Home(): void {
+    if (this.vt05HomePending) {
+      this.screenClearedFlag = 1;
+      this.outBuf = "";
+      this.printCol = 0;
+      this.vt05HomePending = false;
+    }
   }
 
   emitChar(chCode: i32): void {
@@ -541,6 +554,29 @@ export class BasicVM {
       hostBell();
       return;
     }
+    if (chCode == 12 || chCode == 31) {
+      // Form Feed (12) / DEC VT05 Erase to End of Screen (31)
+      this.screenClearedFlag = 1;
+      this.outBuf = "";
+      this.printCol = 0;
+      this.vt05HomePending = false;
+      return;
+    }
+    if (chCode == 29) {
+      // DEC VT05 Cursor Home (29): mark pending screen refresh and yield frame if content was drawn
+      this.vt05HomePending = true;
+      this.printCol = 0;
+      if (this.outBuf.length > 0 && this.status == STATUS_RUNNING) {
+        this.sleepMs = 250;
+        this.status = STATUS_SLEEPING;
+      }
+      return;
+    }
+    if (chCode == 30) {
+      // DEC VT05 Erase to End of Line (30)
+      return;
+    }
+    this.flushPendingVt05Home();
     if (chCode == 10) {
       this.outBuf += "\n";
       this.printCol = 0;
@@ -550,14 +586,7 @@ export class BasicVM {
       this.printCol = 0;
       return;
     }
-    if (chCode == 12) {
-      this.screenClearedFlag = 1;
-      this.outBuf = "";
-      this.printCol = 0;
-      return;
-    }
     if (chCode >= 0 && chCode < 32) {
-      // Ignore DEC cursor-control codes like CHR$(29), CHR$(30), CHR$(31)
       if (chCode == 9) {
         const spaces = 8 - (this.printCol % 8);
         if (this.termCols > 0 && this.printCol + spaces > this.termCols) {
@@ -585,6 +614,7 @@ export class BasicVM {
   }
 
   emitNewline(): void {
+    this.flushPendingVt05Home();
     this.outBuf += "\n";
     this.printCol = 0;
   }
@@ -2169,6 +2199,7 @@ export class BasicVM {
         this.screenClearedFlag = 1;
         this.outBuf = "";
         this.printCol = 0;
+        this.vt05HomePending = false;
         return;
       }
       if (kw == KW_CLEAR) {

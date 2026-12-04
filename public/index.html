@@ -23,7 +23,13 @@
           Spelbibliotek <span class="badge" id="gameCountBadge">108</span>
         </button>
         <button id="btnExamples" class="btn" type="button" title="Visa våra nya exempelprogram (Ctrl+J)">
-          Nya exempel <span class="badge" id="exampleCountBadge">1</span>
+          Nya exempel <span class="badge" id="exampleCountBadge">2</span>
+        </button>
+        <button id="btnEditMode" class="btn btn-toggle" type="button" title="Öppna fullskärms-redigeringsläge (F2 eller EDIT)">
+          ✎ Redigeringsläge
+        </button>
+        <button id="btnSplitMode" class="btn btn-toggle" type="button" title="Delad vy: körläge till vänster och redigering till höger (F3 eller SPLIT)">
+          ◫ Split-läge
         </button>
         <button id="btnEditor" class="btn" type="button" disabled aria-disabled="true" title="Redigering kräver helskärmsläge (Alt+Enter / F11)">
           🔒 Redigerare
@@ -69,18 +75,45 @@
       </div>
     </header>
 
-    <!-- Main Fullscreen Terminal Viewport -->
-    <main id="terminalStage" class="terminal-stage" tabindex="0" aria-label="WebAssembly BASIC-terminal">
-      <div class="crt-overlay" aria-hidden="true"></div>
-      <div id="terminalScroll" class="terminal-scroll">
-        <div id="terminalScreen" class="terminal-screen">
-          <span id="terminalOutput"></span><span id="promptLine"><span id="inputBefore"></span><span id="cursorBlock" class="cursor-block"></span><span id="inputAfter"></span><span id="autocompleteGhost" class="autocomplete-ghost" aria-hidden="true"></span></span>
+    <!-- Main Workspace (Terminal + Optional Split/Full Code Editor) -->
+    <div id="workspaceShell" class="workspace-shell">
+      <main id="terminalStage" class="terminal-stage" tabindex="0" aria-label="WebAssembly BASIC-terminal">
+        <div class="crt-overlay" aria-hidden="true"></div>
+        <div id="terminalScroll" class="terminal-scroll">
+          <div id="terminalScreen" class="terminal-screen">
+            <span id="terminalOutput"></span><span id="promptLine"><span id="inputBefore"></span><span id="cursorBlock" class="cursor-block"></span><span id="inputAfter"></span><span id="autocompleteGhost" class="autocomplete-ghost" aria-hidden="true"></span></span>
+          </div>
         </div>
-      </div>
-      <div id="autocompleteBox" class="autocomplete-box hidden" role="listbox" aria-label="Förslag för autocomplete"></div>
-      <!-- Hidden mobile/IME input helper so touch & dead-key layouts also work -->
-      <textarea id="mobileInput" class="sr-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true"></textarea>
-    </main>
+        <div id="autocompleteBox" class="autocomplete-box hidden" role="listbox" aria-label="Förslag för autocomplete"></div>
+        <!-- Hidden mobile/IME input helper so touch & dead-key layouts also work -->
+        <textarea id="mobileInput" class="sr-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true"></textarea>
+      </main>
+
+      <div id="splitResizer" class="split-resizer" role="separator" aria-orientation="vertical" title="Dra för att ändra bredd (dubbelklicka för 50/50)"></div>
+
+      <section id="terminalEditor" class="terminal-editor" tabindex="0" aria-hidden="true" aria-label="Redigeringsläge för BASIC-kod">
+        <div class="term-editor-bar">
+          <div class="term-editor-title-wrap">
+            <span class="term-editor-badge">EDIT</span>
+            <span id="termEditorTitle" class="term-editor-title">Nytt program</span>
+            <span id="termEditorDirty" class="term-editor-dirty hidden" title="Osparade ändringar">●</span>
+          </div>
+          <div class="term-editor-actions">
+            <button id="btnTermEditRun" class="btn btn-accent" type="button" title="Spara till minnet och kör programmet (F5)">▶ Spara &amp; Kör</button>
+            <button id="btnTermEditSave" class="btn" type="button" title="Spara ändringar till WASM-minnet (Ctrl+S)">Spara</button>
+            <button id="btnTermEditNewLine" class="btn" type="button" title="Lägg till en ny rad under markören">+ Ny rad</button>
+            <button id="btnTermEditToggleSplit" class="btn" type="button" title="Växla mellan redigeringsläge och split-läge (F3)">◫ Split</button>
+            <button id="btnTermEditClose" class="btn" type="button" title="Avsluta redigeringsläge (Esc)">Stäng</button>
+          </div>
+        </div>
+        <div id="termEditorViewport" class="term-editor-viewport"></div>
+        <div class="term-editor-status">
+          <span id="termEditorPos">Rad 1/1 · Kol 1</span>
+          <span id="termEditorMsg" class="term-editor-msg"></span>
+          <span class="term-editor-help">↑↓←→: navigera · Enter: ny rad · Ctrl+D: radera rad · Ctrl+S: spara · F5: kör · F6: byt ruta · Esc: stäng</span>
+        </div>
+      </section>
+    </div>
 
     <!-- Slide-over Game Library Drawer -->
     <aside id="libraryDrawer" class="drawer drawer-left" aria-hidden="true">

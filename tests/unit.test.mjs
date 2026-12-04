@@ -19,6 +19,12 @@ import {
   computeTabCompletion,
   parseAutocompleteCommand,
 } from '../public/autocomplete.js';
+import {
+  TerminalCodeEditor,
+  computeNextLineNumber,
+  countUnnumberedCodeLines,
+  clampSplitPercent,
+} from '../public/terminal_editor.js';
 
 test('Arithmetic, precedence, scientific notation, and relational operators', async () => {
   const vm = await WasmBasicHarness.create();
@@ -762,15 +768,214 @@ test('Classic 1975 library and custom examples library have separate manifests a
   assert.equal(fs.existsSync('public/games/bilspel.bas'), false);
   assert.equal(classicManifest.every((e) => e.library === 'classic' && e.path === `./games/${e.filename}`), true);
 
-  assert.ok(examplesManifest.length >= 1);
+  assert.ok(examplesManifest.length >= 2);
   const bilspel = examplesManifest.find((e) => e.id === 'bilspel');
   assert.ok(bilspel);
   assert.equal(bilspel.library, 'examples');
   assert.equal(bilspel.path, './examples/bilspel.bas');
   assert.equal(fs.existsSync('public/examples/bilspel.bas'), true);
 
+  const bilpov = examplesManifest.find((e) => e.id === 'bilpov');
+  assert.ok(bilpov);
+  assert.equal(bilpov.library, 'examples');
+  assert.equal(bilpov.path, './examples/bilpov.bas');
+  assert.equal(fs.existsSync('public/examples/bilpov.bas'), true);
+
   const acBil = getAutocompleteSuggestions('OLD B', [...classicManifest, ...examplesManifest]);
   const bilHit = acBil.find((s) => s.label === 'BILSPEL');
+  const povHit = acBil.find((s) => s.label === 'BILPOV');
   assert.ok(bilHit);
+  assert.ok(povHit);
   assert.equal(bilHit.detail.startsWith('[NYA EXEMPEL] '), true);
+  assert.equal(povHit.detail.startsWith('[NYA EXEMPEL] '), true);
+});
+
+test('BILPOV (examples/bilpov.bas) renders 3D POV road, cockpit, steers, accelerates, and exits cleanly', async () => {
+  const vm = await WasmBasicHarness.create();
+  const src = fs.readFileSync('public/examples/bilpov.bas', 'utf8');
+  vm.loadProgram(src);
+
+  const keys = ['W', 'D', 'A', 'S', 'Q'];
+  let keyIdx = 0;
+  let st = vm.exports.startRun(-1);
+  let allFrames = vm.drainOut();
+  let lastFrame = allFrames;
+  let ops = 0;
+
+  while (ops < 80000) {
+    if (st === STATUS.RUNNING) {
+      st = vm.exports.step(2000);
+      ops += 2000;
+      const chunkOut = vm.drainOut();
+      if (chunkOut) {
+        allFrames += chunkOut;
+        lastFrame = chunkOut;
+      }
+    } else if (st === STATUS.SLEEPING) {
+      if (keyIdx < keys.length) {
+        vm.exports.pushKey(keys[keyIdx++].charCodeAt(0));
+      }
+      st = vm.exports.contRun();
+      const chunkOut = vm.drainOut();
+      if (chunkOut) {
+        allFrames += chunkOut;
+        lastFrame = chunkOut;
+      }
+    } else {
+      break;
+    }
+  }
+
+  assert.equal(st, STATUS.HALTED);
+  assert.match(lastFrame, /TACK FOR ATT DU SPELADE BILPOV!/);
+  assert.equal(allFrames.includes('POV RACER  FART:'), true);
+  assert.equal(allFrames.includes('KM/H  VARV:1/3'), true);
+  assert.equal(allFrames.includes('[  -O- ]'), true);
+  assert.equal(allFrames.includes('[  O-->]'), true);
+  assert.equal(allFrames.includes('[<--O  ]'), true);
+  assert.equal(allFrames.includes('/==============================================================\\'), true);
+  const maxLineLen = Math.max(...allFrames.split(/\r?\n/).map((line) => line.length));
+  assert.ok(maxLineLen <= 64, `Expected all POV frame lines <= 64 chars, got ${maxLineLen}`);
+});
+
+test('TerminalCodeEditor navigates with arrows, edits text, adds numbered lines, and runs in WASM', async () => {
+  // Empty init
+  const emptyEd = new TerminalCodeEditor('');
+  assert.deepEqual(emptyEd.lines, ['10 ']);
+  assert.equal(emptyEd.row, 0);
+  assert.equal(emptyEd.col, 3);
+  assert.equal(emptyEd.dirty, false);
+
+  // Helpers
+  assert.equal(computeNextLineNumber(['10 PRINT 1', '20 END'], 0), 15);
+  assert.equal(computeNextLineNumber(['10 PRINT 1', '20 END'], 1), 30);
+  assert.equal(computeNextLineNumber(['10 PRINT 1', '11 END'], 0), null);
+  assert.equal(countUnnumberedCodeLines(['10 PRINT 1', 'PRINT 2', '', '20 END']), 1);
+  assert.equal(clampSplitPercent(10), 25);
+  assert.equal(clampSplitPercent(90), 75);
+  assert.equal(clampSplitPercent(50), 50);
+  assert.equal(clampSplitPercent('abc'), 50);
+
+  // Navigation, preferredCol, editing, auto-numbered Enter, Backspace/Delete, Tab, Ctrl+D
+  const ed = new TerminalCodeEditor('10 LET A=1\n20 END');
+  ed.handleKey({ key: 'ArrowDown' });
+  assert.equal(ed.row, 1);
+  ed.handleKey({ key: 'ArrowRight' });
+  assert.equal(ed.col, 1);
+  ed.handleKey({ key: 'ArrowUp' });
+  assert.equal(ed.row, 0);
+  assert.equal(ed.col, 1);
+
+  ed.handleKey({ key: 'End' });
+  assert.equal(ed.col, 10);
+  // Press Enter at end of line 10 before line 20 -> inserts "15 "
+  ed.handleKey({ key: 'Enter' });
+  assert.equal(ed.row, 1);
+  assert.equal(ed.lines[1], '15 ');
+  assert.equal(ed.col, 3);
+
+  ed.insertText('LET A=A+41');
+  assert.equal(ed.lines[1], '15 LET A=A+41');
+
+  // Insert line below 20 END -> "30 "
+  ed.handleKey({ key: 'ArrowDown' });
+  ed.insertLineBelow();
+  assert.equal(ed.row, 3);
+  assert.equal(ed.lines[3], '30 ');
+  ed.insertText('PRINT "SUM=";A');
+
+  // Mid-line edit + Backspace + Delete
+  ed.setCursor(0, 9);
+  ed.handleKey({ key: 'Delete' });
+  ed.handleKey({ key: '5' });
+  assert.equal(ed.lines[0], '10 LET A=5');
+
+  // Move line 20 (currently row 2: "20 END") below 30 so END comes last via Ctrl+D + paste
+  ed.setCursor(2, 0);
+  ed.handleKey({ key: 'd', ctrlKey: true });
+  assert.equal(ed.lines.length, 3);
+  ed.setCursor(2, ed.lines[2].length);
+  ed.insertText('\n40 END');
+  assert.equal(ed.dirty, true);
+
+  // Verify autocomplete includes EDIT / ED / SPLIT
+  assert.deepEqual(
+    getAutocompleteSuggestions('ED', []).map((s) => s.label),
+    ['EDIT', 'ED']
+  );
+  assert.deepEqual(
+    getAutocompleteSuggestions('SP', []).map((s) => s.label),
+    ['SPLIT']
+  );
+
+  // Run edited program straight in WASM
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram(ed.getText());
+  assert.equal(res.status, STATUS.HALTED);
+  assert.equal(res.output.trim(), 'SUM= 46');
+});
+
+test('LIFE (life.bas) simulates Conway Game of Life Blinker oscillation and VT05 frame pacing', async () => {
+  const vm = await WasmBasicHarness.create();
+  const src = fs.readFileSync('public/games/life.bas', 'utf8');
+  vm.loadProgram(src);
+
+  const inputs = ['***', ''];
+  let inIdx = 0;
+  let st = vm.exports.startRun(-1);
+  let pre = vm.drainOut();
+  let ops = 0;
+
+  // Feed pattern until first generation runs
+  while (ops < 20000 && inIdx < inputs.length) {
+    if (st === STATUS.RUNNING) {
+      st = vm.exports.step(2000);
+      ops += 2000;
+      pre += vm.drainOut();
+    } else if (st === STATUS.NEED_INPUT) {
+      const len = vm.writeIn(inputs[inIdx++]);
+      st = vm.exports.provideInput(len);
+      pre += vm.drainOut();
+    } else {
+      break;
+    }
+  }
+  assert.match(pre, /ENTER YOUR PATTERN/);
+
+  const frames = [];
+  while (ops < 40000 && frames.length < 3) {
+    if (st === STATUS.RUNNING) {
+      st = vm.exports.step(2000);
+      ops += 2000;
+    } else if (st === STATUS.NEED_INPUT && inIdx < inputs.length) {
+      const len = vm.writeIn(inputs[inIdx++]);
+      st = vm.exports.provideInput(len);
+    } else if (st === STATUS.SLEEPING) {
+      assert.equal(vm.exports.getSleepMs(), 250);
+      assert.equal(vm.exports.getScreenClearedFlag(), 1);
+      frames.push(vm.drainOut());
+      st = vm.exports.contRun();
+    } else {
+      break;
+    }
+  }
+
+  assert.equal(frames.length, 3, `Expected 3 Life frames, got ${frames.length}`);
+  for (let g = 0; g < 3; g++) {
+    assert.match(frames[g], new RegExp(`GENERATION:\\s*${g}\\s+POPULATION:\\s*3`));
+    assert.equal(frames[g].includes('INVALID!'), false);
+  }
+
+  const starRows = (frame) =>
+    frame
+      .split(/\r?\n/)
+      .map((l) => l.trimEnd())
+      .filter((l) => l.includes('*'));
+
+  // Gen 0: horizontal '***' on 1 row
+  assert.deepEqual(starRows(frames[0]).map((l) => l.trim()), ['***']);
+  // Gen 1: vertical blinker ('*' on 3 separate consecutive rows)
+  assert.deepEqual(starRows(frames[1]).map((l) => l.trim()), ['*', '*', '*']);
+  // Gen 2: back to horizontal '***' on 1 row
+  assert.deepEqual(starRows(frames[2]).map((l) => l.trim()), ['***']);
 });

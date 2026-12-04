@@ -1,5 +1,17 @@
 [
   {
+    "id": "bilpov",
+    "filename": "bilpov.bas",
+    "library": "examples",
+    "path": "./examples/bilpov.bas",
+    "title": "BILPOV",
+    "description": "POV-bilspel i 3D-perspektiv: svängar, mottrafik, hastighet och ratt i enkel ASCII",
+    "page": null,
+    "dialect": "BASIC-WASM (INKEY$)",
+    "lines": 145,
+    "bytes": 6015
+  },
+  {
     "id": "bilspel",
     "filename": "bilspel.bas",
     "library": "examples",

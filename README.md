@@ -23,11 +23,13 @@ npm run serve      # Startar lokal webbserver på http://127.0.0.1:8080/ med .ba
 - **Aktivera autocomplete**: Slå på **Aktivera autocomplete** i verktygsfältet (eller skriv `AUTOCOMPLETE ON` / `OFF`) för förslag på kommandon och spelnamn i realtid — t.ex. `OLD R` för att hitta matchande spel. Komplettera med `Tab` / `→`, bläddra med `↑` / `↓` och stäng med `Esc`.
 - **4 retroteman**: *Grön VT100* (P31 fosfor), *Bärnsten P3*, *Teletype Papper* (ASR-33) och *Mörk Modern*, samt valfria CRT-skannlinjer och Web Audio-klocka (`CHR$(7)`).
 - **Spelbibliotek (`Ctrl+K`)**: Sök bland samtliga 108 klassiska program från *101 BASIC Computer Games* (1975) och starta direkt.
-- **Nya exempel (`Ctrl+J`)**: Separat bibliotek för egna nya exempelprogram i `examples/` (t.ex. `BILSPEL` där du styr `+` med piltangenter/`WASD` runt en `X`-bana via `INKEY$`).
+- **Nya exempel (`Ctrl+J`)**: Separat bibliotek för egna nya exempelprogram i `examples/` (t.ex. `BILSPEL` i 2D ovanifrån och `BILPOV` i 3D POV-perspektiv med styrbar ratt, mottrafik och svängar i ren ASCII).
 - **Snabb lokal `.bas`-utveckling utan WASM-omladdning**: Kör enskilda program i terminalen med `npm run bas -- examples/bilspel.bas --watch` (laddar `basic.wasm` en enda gång), eller spara en `.bas`-fil i `examples/` medan `npm run serve` kör så byggs manifestet om och koden skickas automatiskt in i webbläsarens befintliga WASM-minne (`RELOAD`/`RL` fungerar även manuellt).
-- **Redigerare (`Ctrl+E`, kräver helskärm)**: Programredigering (källkodsredigeraren, `.bas`-uppladdning/dra-och-släpp samt programändrande REPL-kommandon som numrerade rader, `NEW`, `SCRATCH`, `DELETE`/`DEL`) är låst utanför helskärmsläge och öppnas/låses automatiskt beroende på helskärmsstatus. Det går alltid att ladda ner ändrad kod som `.bas`.
+- **Redigeringsläge (`F2` / `EDIT`) & Split-läge (`F3` / `SPLIT`)**: Navigera direkt i BASIC-koden med piltangenter (`↑`/`↓`/`←`/`→`, `Home`/`End`, `PageUp`/`PageDown`), klicka för att flytta markören, redigera text och lägg till rader med automatisk radnumrering (`Enter`). I **Split-läge** visas körläget till vänster och redigeringen till höger (`F6` växlar fokus mellan rutorna); spara med `Ctrl+S` och kör direkt med `F5` utan WASM-omladdning.
+- **Sidoredigerare (`Ctrl+E`, kräver helskärm)**: Alternativ källkodsredigerare för större filer, `.bas`-uppladdning/dra-och-släpp samt låsskydd för programändrande REPL-kommandon utanför helskärmsläge.
 - **Interaktiva terminalkommandon**:
-  - `CATALOG` / `CAT` – Lista alla inbyggda spel
+  - `CATALOG` / `CAT` – Lista inbyggda spel och nya exempel (`CATALOG NYA` för egna)
+  - `EDIT` / `ED` / `SPLIT` – Öppna redigeringsläge eller split-läge
   - `OLD <namn>` / `LOAD <namn>` – Ladda ett spel från biblioteket
   - `RUN [rad]`, `LIST [från-till]`, `NEW`, `CONT`, `CLEAR`, `CLS`, `DELETE`, `HELP`
   - `Ctrl+C` – Avbryt pågående körning (`BREAK AT LINE ...`)

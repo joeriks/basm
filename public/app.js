@@ -15,6 +15,11 @@ import {
   computeTabCompletion,
   parseAutocompleteCommand,
 } from './autocomplete.js';
+import {
+  TerminalCodeEditor,
+  countUnnumberedCodeLines,
+  clampSplitPercent,
+} from './terminal_editor.js';
 
 const STATUS = {
   IDLE: 0,
@@ -102,6 +107,12 @@ class BasicTerminalApp {
     this.acSuggestions = [];
     this.acIndex = 0;
     this.acDismissed = false;
+    this.termEditor = new TerminalCodeEditor('');
+    this.workspaceMode = 'terminal'; // 'terminal' | 'edit' | 'split'
+    this.splitLeftPct = clampSplitPercent(localStorage.getItem('basic_split_left') || 50);
+    this.editConfirmDiscard = false;
+    this.editFlashMsg = '';
+    this.editFlashWarn = false;
 
     this.bindDom();
     this.applySavedPrefs();
@@ -110,6 +121,8 @@ class BasicTerminalApp {
 
   bindDom() {
     this.appEl = document.getElementById('app');
+    this.workspaceShell = document.getElementById('workspaceShell');
+    this.splitResizer = document.getElementById('splitResizer');
     this.toolbarEl = document.getElementById('toolbar');
     this.statusPill = document.getElementById('statusPill');
     this.gridPill = document.getElementById('gridPill');
@@ -127,6 +140,8 @@ class BasicTerminalApp {
 
     this.btnLibrary = document.getElementById('btnLibrary');
     this.btnExamples = document.getElementById('btnExamples');
+    this.btnEditMode = document.getElementById('btnEditMode');
+    this.btnSplitMode = document.getElementById('btnSplitMode');
     this.btnEditor = document.getElementById('btnEditor');
     this.btnRun = document.getElementById('btnRun');
     this.btnBreak = document.getElementById('btnBreak');
@@ -160,6 +175,18 @@ class BasicTerminalApp {
     this.btnDownloadBas = document.getElementById('btnDownloadBas');
     this.btnClearEditor = document.getElementById('btnClearEditor');
     this.labelUploadBas = document.getElementById('labelUploadBas');
+
+    this.terminalEditorEl = document.getElementById('terminalEditor');
+    this.termEditorTitle = document.getElementById('termEditorTitle');
+    this.termEditorDirty = document.getElementById('termEditorDirty');
+    this.btnTermEditRun = document.getElementById('btnTermEditRun');
+    this.btnTermEditSave = document.getElementById('btnTermEditSave');
+    this.btnTermEditNewLine = document.getElementById('btnTermEditNewLine');
+    this.btnTermEditToggleSplit = document.getElementById('btnTermEditToggleSplit');
+    this.btnTermEditClose = document.getElementById('btnTermEditClose');
+    this.termEditorViewport = document.getElementById('termEditorViewport');
+    this.termEditorPos = document.getElementById('termEditorPos');
+    this.termEditorMsg = document.getElementById('termEditorMsg');
   }
 
   applySavedPrefs() {
@@ -178,7 +205,16 @@ class BasicTerminalApp {
     this.setTermColsSelectValue(this.termCols);
     this.btnFontAuto.classList.toggle('active', this.fontAuto);
     this.setAutocompleteEnabled(this.autocompleteEnabled);
+    this.applySplitPercent(this.splitLeftPct, false);
     this.setFontSize(this.fontSize);
+  }
+
+  applySplitPercent(pct, persist = true) {
+    this.splitLeftPct = clampSplitPercent(pct);
+    document.documentElement.style.setProperty('--split-left', `${this.splitLeftPct}%`);
+    if (persist) {
+      localStorage.setItem('basic_split_left', String(this.splitLeftPct));
+    }
   }
 
   setAutocompleteEnabled(enabled) {
@@ -545,6 +581,11 @@ class BasicTerminalApp {
 
   updateStatusBadge() {
     if (!this.wasm) return;
+    if (this.workspaceMode === 'edit') {
+      this.statusPill.className = 'status-pill status-edit';
+      this.statusPill.textContent = 'EDIT';
+      return;
+    }
     const st = this.wasm.getStatus();
     this.statusPill.className = 'status-pill';
     if (st === STATUS.RUNNING || st === STATUS.SLEEPING) {
@@ -673,6 +714,194 @@ class BasicTerminalApp {
     }
   }
 
+  getProgramLabel() {
+    if (this.currentGame) {
+      return `${this.currentGame.title} (${this.currentGame.filename})`;
+    }
+    const n = this.wasm ? this.wasm.getLineCount() : 0;
+    return n > 0 ? `${n} rader i minnet` : 'Nytt program';
+  }
+
+  setWorkspaceMode(mode, { force = false, preserveBuffer = false, focusTarget = null } = {}) {
+    if (mode !== 'terminal' && mode !== 'edit' && mode !== 'split') return;
+
+    const wasEditorOpen = this.workspaceMode !== 'terminal';
+    const nextEditorOpen = mode !== 'terminal';
+
+    if (wasEditorOpen && !nextEditorOpen && !force && this.termEditor.dirty && !this.editConfirmDiscard) {
+      this.editConfirmDiscard = true;
+      this.editFlashMsg = 'Osparade ändringar! Tryck Ctrl+S för att spara eller Esc igen för att kasta.';
+      this.editFlashWarn = true;
+      this.renderEditMode();
+      if (this.terminalEditorEl) this.terminalEditorEl.focus();
+      return;
+    }
+
+    if (nextEditorOpen) {
+      this.closeAllDrawers();
+      if (this.autocompleteBoxEl) {
+        this.acDismissed = true;
+        this.updateAutocomplete();
+      }
+      if (!wasEditorOpen && !preserveBuffer) {
+        const src = this.wasm ? this.exportWasmProgram() : '';
+        this.termEditor.loadText(src);
+      }
+      if (mode === 'edit') {
+        this.cancelTimers();
+      }
+      this.editConfirmDiscard = false;
+      if (!wasEditorOpen) {
+        this.editFlashMsg = '';
+        this.editFlashWarn = false;
+      }
+    } else {
+      this.editConfirmDiscard = false;
+      this.editFlashMsg = '';
+      this.editFlashWarn = false;
+    }
+
+    this.workspaceMode = mode;
+
+    if (this.workspaceShell) {
+      this.workspaceShell.classList.toggle('mode-edit', mode === 'edit');
+      this.workspaceShell.classList.toggle('mode-split', mode === 'split');
+    }
+    if (this.terminalEditorEl) {
+      this.terminalEditorEl.setAttribute('aria-hidden', String(!nextEditorOpen));
+    }
+    if (this.btnEditMode) {
+      this.btnEditMode.classList.toggle('active', mode === 'edit');
+    }
+    if (this.btnSplitMode) {
+      this.btnSplitMode.classList.toggle('active', mode === 'split');
+    }
+    if (this.btnTermEditToggleSplit) {
+      this.btnTermEditToggleSplit.textContent = mode === 'edit' ? '◫ Split' : '⛶ Hel';
+      this.btnTermEditToggleSplit.title =
+        mode === 'edit'
+          ? 'Visa körläge till vänster och redigering till höger (F3)'
+          : 'Visa enbart redigering i full bredd (F2)';
+    }
+
+    this.updateStatusBadge();
+    if (nextEditorOpen) {
+      this.renderEditMode();
+    } else {
+      this.renderInputLine();
+    }
+
+    requestAnimationFrame(() => this.syncTerminalGeometry());
+
+    const target = focusTarget || (nextEditorOpen ? 'editor' : 'terminal');
+    if (target === 'editor' && this.terminalEditorEl) {
+      this.terminalEditorEl.focus();
+    } else if (this.stageEl) {
+      this.stageEl.focus();
+    }
+  }
+
+  saveEditMode(autoRun = false) {
+    if (!this.wasm) return;
+    const src = this.termEditor.getText();
+    const unnumbered = countUnnumberedCodeLines(this.termEditor.lines);
+    const len = this.writeInBuf(src);
+    const count = this.wasm.loadProgram(len);
+    this.termEditor.dirty = false;
+    this.editConfirmDiscard = false;
+    this.syncEditorFromWasm();
+
+    if (autoRun) {
+      this.editFlashMsg = '';
+      this.editFlashWarn = false;
+      if (this.workspaceMode === 'edit') {
+        this.setWorkspaceMode('terminal', { force: true, focusTarget: 'terminal' });
+      } else if (this.workspaceMode === 'split') {
+        this.renderEditMode();
+        this.stageEl.focus();
+      }
+      if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
+        this.appendOutput('\n');
+      }
+      this.appendOutput('RUN\n');
+      this.wasm.startRun(-1);
+      const out = this.drainWasmOut();
+      if (out) this.appendOutput(out);
+      this.scheduleExecution();
+      return;
+    }
+
+    this.editFlashWarn = unnumbered > 0;
+    this.editFlashMsg =
+      unnumbered > 0
+        ? `Sparad (${count} rader) · Obs: ${unnumbered} rad(er) saknar radnummer`
+        : `✓ Sparad i minnet (${count} rader)`;
+    this.renderEditMode();
+    if (this.terminalEditorEl) this.terminalEditorEl.focus();
+  }
+
+  renderEditMode() {
+    if (!this.termEditorViewport) return;
+    if (this.termEditorTitle) {
+      this.termEditorTitle.textContent = this.getProgramLabel();
+    }
+    if (this.termEditorDirty) {
+      this.termEditorDirty.classList.toggle('hidden', !this.termEditor.dirty);
+    }
+
+    const { lines, row, col } = this.termEditor;
+    this.termEditorViewport.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    let activeLineEl = null;
+
+    for (let i = 0; i < lines.length; i++) {
+      const lineText = lines[i];
+      const lineEl = document.createElement('div');
+      lineEl.className = i === row ? 'term-editor-line active' : 'term-editor-line';
+      lineEl.dataset.row = String(i);
+
+      const gutter = document.createElement('span');
+      gutter.className = 'term-editor-gutter';
+      gutter.textContent = String(i + 1);
+
+      const code = document.createElement('span');
+      code.className = 'term-editor-code';
+
+      if (i === row) {
+        activeLineEl = lineEl;
+        const safeCol = Math.max(0, Math.min(col, lineText.length));
+        const before = document.createTextNode(lineText.slice(0, safeCol));
+        const cursor = document.createElement('span');
+        cursor.className = 'term-editor-cursor';
+        cursor.textContent = safeCol < lineText.length ? lineText[safeCol] : '\u00a0';
+        const after = document.createTextNode(
+          safeCol < lineText.length ? lineText.slice(safeCol + 1) : ''
+        );
+        code.appendChild(before);
+        code.appendChild(cursor);
+        code.appendChild(after);
+      } else {
+        code.textContent = lineText.length > 0 ? lineText : ' ';
+      }
+
+      lineEl.appendChild(gutter);
+      lineEl.appendChild(code);
+      frag.appendChild(lineEl);
+    }
+
+    this.termEditorViewport.appendChild(frag);
+    if (activeLineEl) {
+      activeLineEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    if (this.termEditorPos) {
+      this.termEditorPos.textContent = `Rad ${row + 1}/${lines.length} · Kol ${col + 1}`;
+    }
+    if (this.termEditorMsg) {
+      this.termEditorMsg.textContent = this.editFlashMsg || '';
+      this.termEditorMsg.classList.toggle('warn', Boolean(this.editFlashWarn));
+    }
+  }
+
   async loadGameEntry(entry, autoRun) {
     this.closeAllDrawers();
     this.cancelTimers();
@@ -684,6 +913,16 @@ class BasicTerminalApp {
       const len = this.writeInBuf(src);
       this.wasm.loadProgram(len);
       this.syncEditorFromWasm();
+      if (this.workspaceMode !== 'terminal') {
+        if (this.workspaceMode === 'edit' && autoRun) {
+          this.setWorkspaceMode('terminal', { force: true, focusTarget: 'terminal' });
+        } else {
+          this.termEditor.loadText(this.exportWasmProgram());
+          this.editFlashMsg = '';
+          this.editConfirmDiscard = false;
+          this.renderEditMode();
+        }
+      }
       if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
         this.appendOutput('\n');
       }
@@ -722,6 +961,13 @@ class BasicTerminalApp {
       const len = this.writeInBuf(src);
       this.wasm.loadProgram(len);
       this.syncEditorFromWasm();
+      if (this.workspaceMode !== 'terminal') {
+        this.termEditor.loadText(this.exportWasmProgram());
+        this.editFlashMsg = `${prefix} ${entry.filename} omladdad`;
+        this.editFlashWarn = false;
+        this.editConfirmDiscard = false;
+        this.renderEditMode();
+      }
       if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
         this.appendOutput('\n');
       }
@@ -737,7 +983,9 @@ class BasicTerminalApp {
       } else {
         this.showReadyPrompt();
       }
-      this.stageEl.focus();
+      if (this.workspaceMode !== 'edit') {
+        this.stageEl.focus();
+      }
     } catch (err) {
       this.appendOutput(`\n?Kunde inte ladda om ${entry.filename}: ${err.message}\n`);
       this.showReadyPrompt();
@@ -903,6 +1151,16 @@ class BasicTerminalApp {
 
     if (upper === 'RELOAD' || upper === 'RL') {
       await this.hotReloadCurrentGame(false);
+      return;
+    }
+
+    if (upper === 'EDIT' || upper === 'ED') {
+      this.setWorkspaceMode('edit');
+      return;
+    }
+
+    if (upper === 'SPLIT') {
+      this.setWorkspaceMode('split');
       return;
     }
 
@@ -1244,8 +1502,46 @@ class BasicTerminalApp {
         this.toggleFullscreen();
         return;
       }
+      if (e.key === 'F2' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        if (this.workspaceMode === 'edit') {
+          this.setWorkspaceMode('terminal');
+        } else {
+          this.setWorkspaceMode('edit', { preserveBuffer: this.workspaceMode === 'split' });
+        }
+        return;
+      }
+      if (e.key === 'F3' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        if (this.workspaceMode === 'split') {
+          this.setWorkspaceMode('terminal');
+        } else {
+          this.setWorkspaceMode('split', { preserveBuffer: this.workspaceMode === 'edit' });
+        }
+        return;
+      }
+      if (e.key === 'F6' && this.workspaceMode === 'split' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        const inEditor =
+          this.terminalEditorEl &&
+          (document.activeElement === this.terminalEditorEl ||
+            this.terminalEditorEl.contains(document.activeElement));
+        if (inEditor) this.stageEl.focus();
+        else if (this.terminalEditorEl) this.terminalEditorEl.focus();
+        return;
+      }
+      if (e.key === 'F5' && this.workspaceMode !== 'terminal' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        this.saveEditMode(true);
+        return;
+      }
       if (e.ctrlKey && !e.altKey) {
         const k = e.key.toLowerCase();
+        if (k === 's' && this.workspaceMode !== 'terminal') {
+          e.preventDefault();
+          this.saveEditMode(false);
+          return;
+        }
         if (k === 'k') {
           e.preventDefault();
           if (this.libraryDrawer.classList.contains('open')) this.closeAllDrawers();
@@ -1286,11 +1582,24 @@ class BasicTerminalApp {
         }
         if (k === 'r') {
           e.preventDefault();
-          this.btnRun.click();
+          if (this.workspaceMode !== 'terminal') {
+            this.saveEditMode(true);
+          } else {
+            this.btnRun.click();
+          }
           return;
         }
       }
       if (e.key === 'Escape') {
+        const inEditor =
+          this.terminalEditorEl &&
+          (document.activeElement === this.terminalEditorEl ||
+            this.terminalEditorEl.contains(document.activeElement));
+        if (this.workspaceMode === 'edit' || (this.workspaceMode === 'split' && inEditor)) {
+          e.preventDefault();
+          this.setWorkspaceMode('terminal');
+          return;
+        }
         if (this.autocompleteBoxEl && !this.autocompleteBoxEl.classList.contains('hidden')) {
           e.preventDefault();
           this.acDismissed = true;
@@ -1313,6 +1622,75 @@ class BasicTerminalApp {
         }
       }
     });
+
+    // In-terminal code editor keyboard & mouse navigation
+    if (this.terminalEditorEl) {
+      this.terminalEditorEl.addEventListener('keydown', (e) => {
+        if (
+          e.key === 'F2' ||
+          e.key === 'F3' ||
+          e.key === 'F5' ||
+          e.key === 'F6' ||
+          e.key === 'F11' ||
+          (e.altKey && e.key === 'Enter')
+        ) {
+          return;
+        }
+        if (e.ctrlKey && !e.altKey && (e.key.toLowerCase() === 'c' || e.key.toLowerCase() === 'v')) {
+          return;
+        }
+        const vpHeight = (this.termEditorViewport && this.termEditorViewport.clientHeight) || 360;
+        const pageRows = Math.max(5, Math.floor(vpHeight / 22));
+        const res = this.termEditor.handleKey({
+          key: e.key,
+          ctrlKey: e.ctrlKey,
+          altKey: e.altKey,
+          metaKey: e.metaKey,
+          pageRows,
+        });
+        if (!res.handled) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (res.action === 'save') {
+          this.saveEditMode(false);
+        } else if (res.action === 'run') {
+          this.saveEditMode(true);
+        } else if (res.action === 'exit') {
+          this.setWorkspaceMode('terminal');
+        } else {
+          this.editConfirmDiscard = false;
+          this.editFlashMsg = '';
+          this.editFlashWarn = false;
+          this.renderEditMode();
+        }
+      });
+    }
+
+    if (this.termEditorViewport) {
+      this.termEditorViewport.addEventListener('mousedown', (e) => {
+        const lineEl = e.target && e.target.closest ? e.target.closest('.term-editor-line') : null;
+        if (lineEl) {
+          const rowIdx = Number(lineEl.dataset.row);
+          const codeEl = lineEl.querySelector('.term-editor-code');
+          let colIdx = 0;
+          if (codeEl) {
+            const rect = codeEl.getBoundingClientRect();
+            const fontSizePx = parseFloat(getComputedStyle(this.termEditorViewport).fontSize || '14') || 14;
+            const charW = (this.measureCharWidthRatio() || 0.6) * fontSizePx;
+            colIdx = Math.max(0, Math.round((e.clientX - rect.left) / Math.max(4, charW)));
+          }
+          this.termEditor.setCursor(rowIdx, colIdx);
+          this.editConfirmDiscard = false;
+          this.editFlashMsg = '';
+          this.editFlashWarn = false;
+          this.renderEditMode();
+        }
+        if (this.terminalEditorEl) {
+          requestAnimationFrame(() => this.terminalEditorEl.focus());
+        }
+      });
+    }
 
     // Terminal typing handler
     this.stageEl.addEventListener('keydown', (e) => {
@@ -1507,8 +1885,24 @@ class BasicTerminalApp {
       }
     });
 
-    // Multi-line paste support into terminal
+    // Multi-line paste support into terminal or in-terminal editor
     window.addEventListener('paste', (e) => {
+      if (
+        this.workspaceMode !== 'terminal' &&
+        this.terminalEditorEl &&
+        (document.activeElement === this.terminalEditorEl ||
+          this.terminalEditorEl.contains(document.activeElement))
+      ) {
+        const text = e.clipboardData ? e.clipboardData.getData('text') : '';
+        if (!text) return;
+        e.preventDefault();
+        this.termEditor.insertText(text);
+        this.editConfirmDiscard = false;
+        this.editFlashMsg = '';
+        this.editFlashWarn = false;
+        this.renderEditMode();
+        return;
+      }
       if (document.activeElement !== this.stageEl) return;
       const text = e.clipboardData ? e.clipboardData.getData('text') : '';
       if (!text) return;
@@ -1577,6 +1971,77 @@ class BasicTerminalApp {
       this.btnExamples.addEventListener('click', () => {
         this.openDrawer(this.examplesDrawer);
         this.examplesSearch.focus();
+      });
+    }
+    if (this.btnEditMode) {
+      this.btnEditMode.addEventListener('click', () => {
+        if (this.workspaceMode === 'edit') {
+          this.setWorkspaceMode('terminal');
+        } else {
+          this.setWorkspaceMode('edit', { preserveBuffer: this.workspaceMode === 'split' });
+        }
+      });
+    }
+    if (this.btnSplitMode) {
+      this.btnSplitMode.addEventListener('click', () => {
+        if (this.workspaceMode === 'split') {
+          this.setWorkspaceMode('terminal');
+        } else {
+          this.setWorkspaceMode('split', { preserveBuffer: this.workspaceMode === 'edit' });
+        }
+      });
+    }
+    if (this.btnTermEditRun) {
+      this.btnTermEditRun.addEventListener('click', () => this.saveEditMode(true));
+    }
+    if (this.btnTermEditSave) {
+      this.btnTermEditSave.addEventListener('click', () => this.saveEditMode(false));
+    }
+    if (this.btnTermEditNewLine) {
+      this.btnTermEditNewLine.addEventListener('click', () => {
+        this.termEditor.insertLineBelow();
+        this.editConfirmDiscard = false;
+        this.editFlashMsg = '';
+        this.editFlashWarn = false;
+        this.renderEditMode();
+        if (this.terminalEditorEl) this.terminalEditorEl.focus();
+      });
+    }
+    if (this.btnTermEditToggleSplit) {
+      this.btnTermEditToggleSplit.addEventListener('click', () => {
+        const nextMode = this.workspaceMode === 'edit' ? 'split' : 'edit';
+        this.setWorkspaceMode(nextMode, { preserveBuffer: true });
+      });
+    }
+    if (this.btnTermEditClose) {
+      this.btnTermEditClose.addEventListener('click', () => this.setWorkspaceMode('terminal'));
+    }
+    if (this.splitResizer && this.workspaceShell) {
+      let dragging = false;
+      this.splitResizer.addEventListener('mousedown', (e) => {
+        if (this.workspaceMode !== 'split') return;
+        e.preventDefault();
+        dragging = true;
+        this.splitResizer.classList.add('dragging');
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        const rect = this.workspaceShell.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const pct = ((e.clientX - rect.left) / rect.width) * 100;
+        this.applySplitPercent(pct, false);
+        this.syncTerminalGeometry();
+      });
+      window.addEventListener('mouseup', () => {
+        if (!dragging) return;
+        dragging = false;
+        this.splitResizer.classList.remove('dragging');
+        this.applySplitPercent(this.splitLeftPct, true);
+        this.syncTerminalGeometry();
+      });
+      this.splitResizer.addEventListener('dblclick', () => {
+        this.applySplitPercent(50, true);
+        this.syncTerminalGeometry();
       });
     }
     this.btnEditor.addEventListener('click', () => {
