@@ -1,0 +1,14 @@
+[
+  {
+    "id": "bilspel",
+    "filename": "bilspel.bas",
+    "library": "examples",
+    "path": "./examples/bilspel.bas",
+    "title": "BILSPEL",
+    "description": "Enkelt bilspel: styr + med piltangenter/WASD runt en X-bana med svängar",
+    "page": null,
+    "dialect": "BASIC-WASM (INKEY$)",
+    "lines": 69,
+    "bytes": 2459
+  }
+]

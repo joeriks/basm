@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyOcrErrata } from './ocr_errata.mjs';
 
-const EXTRA_GAME_META = {
+const EXAMPLE_META = {
   'bilspel.bas': {
     title: 'BILSPEL',
     description: 'Enkelt bilspel: styr + med piltangenter/WASD runt en X-bana med svängar',
@@ -11,12 +11,23 @@ const EXTRA_GAME_META = {
   },
 };
 
+function cleanStaleBasFiles(dir, keepSet) {
+  if (!fs.existsSync(dir)) return;
+  for (const existing of fs.readdirSync(dir)) {
+    if (existing.toLowerCase().endsWith('.bas') && !keepSet.has(existing.toLowerCase())) {
+      fs.unlinkSync(path.join(dir, existing));
+    }
+  }
+}
+
 export function buildManifest({ quiet = false } = {}) {
   const vendorDir = path.resolve('vendor/101-basic-games');
-  const extrasDir = path.resolve('games');
-  const outDir = path.resolve('public/games');
+  const examplesDir = path.resolve('examples');
+  const classicOutDir = path.resolve('public/games');
+  const examplesOutDir = path.resolve('public/examples');
 
-  fs.mkdirSync(outDir, { recursive: true });
+  fs.mkdirSync(classicOutDir, { recursive: true });
+  fs.mkdirSync(examplesOutDir, { recursive: true });
 
   // Parse metadata table from vendor README.md
   const metaByName = new Map();
@@ -37,45 +48,37 @@ export function buildManifest({ quiet = false } = {}) {
     }
   }
 
-  const sources = [];
-  if (fs.existsSync(vendorDir)) {
-    for (const file of fs.readdirSync(vendorDir)) {
-      if (file.toLowerCase().endsWith('.bas')) {
-        sources.push({ file, dir: vendorDir, isExtra: false });
-      }
-    }
-  }
-  if (fs.existsSync(extrasDir)) {
-    for (const file of fs.readdirSync(extrasDir)) {
-      if (file.toLowerCase().endsWith('.bas')) {
-        sources.push({ file, dir: extrasDir, isExtra: true });
-      }
-    }
-  }
-  sources.sort((a, b) => a.file.localeCompare(b.file));
+  // 1) Classic 101 BASIC Computer Games (1975) -> public/games/
+  const classicFiles = fs.existsSync(vendorDir)
+    ? fs
+        .readdirSync(vendorDir)
+        .filter((f) => f.toLowerCase().endsWith('.bas'))
+        .sort((a, b) => a.localeCompare(b))
+    : [];
 
-  const manifest = [];
+  const classicManifest = [];
+  const classicKeep = new Set();
   let totalPatchedFiles = 0;
 
-  for (const { file, dir, isExtra } of sources) {
-    const srcPath = path.join(dir, file);
-    const dstPath = path.join(outDir, file);
+  for (const file of classicFiles) {
+    classicKeep.add(file.toLowerCase());
+    const srcPath = path.join(vendorDir, file);
+    const dstPath = path.join(classicOutDir, file);
     const rawOrig = fs.readFileSync(srcPath, 'utf8');
-    const { text: raw, patchCount } = isExtra
-      ? { text: rawOrig, patchCount: 0 }
-      : applyOcrErrata(file, rawOrig);
+    const { text: raw, patchCount } = applyOcrErrata(file, rawOrig);
     if (patchCount > 0) totalPatchedFiles++;
     fs.writeFileSync(dstPath, raw, 'utf8');
 
     const base = file.replace(/\.bas$/i, '');
     const key = base.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const extraMeta = EXTRA_GAME_META[file.toLowerCase()] || null;
-    const meta = extraMeta || metaByName.get(key) || null;
+    const meta = metaByName.get(key) || null;
     const lineCount = raw.split(/\r?\n/).filter((l) => l.trim().length > 0).length;
 
-    manifest.push({
+    classicManifest.push({
       id: base.toLowerCase(),
       filename: file,
+      library: 'classic',
+      path: `./games/${file}`,
       title: meta ? meta.title : base.toUpperCase(),
       description: meta ? meta.description : `1975 BASIC program (${file})`,
       page: meta && meta.page ? meta.page : null,
@@ -84,14 +87,61 @@ export function buildManifest({ quiet = false } = {}) {
       bytes: Buffer.byteLength(raw, 'utf8'),
     });
   }
+  cleanStaleBasFiles(classicOutDir, classicKeep);
+  fs.writeFileSync(
+    path.join(classicOutDir, 'manifest.json'),
+    JSON.stringify(classicManifest, null, 2),
+    'utf8'
+  );
 
-  fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
+  // 2) New custom examples (examples/) -> public/examples/
+  const exampleFiles = fs.existsSync(examplesDir)
+    ? fs
+        .readdirSync(examplesDir)
+        .filter((f) => f.toLowerCase().endsWith('.bas'))
+        .sort((a, b) => a.localeCompare(b))
+    : [];
+
+  const examplesManifest = [];
+  const examplesKeep = new Set();
+
+  for (const file of exampleFiles) {
+    examplesKeep.add(file.toLowerCase());
+    const srcPath = path.join(examplesDir, file);
+    const dstPath = path.join(examplesOutDir, file);
+    const raw = fs.readFileSync(srcPath, 'utf8');
+    fs.writeFileSync(dstPath, raw, 'utf8');
+
+    const base = file.replace(/\.bas$/i, '');
+    const meta = EXAMPLE_META[file.toLowerCase()] || null;
+    const lineCount = raw.split(/\r?\n/).filter((l) => l.trim().length > 0).length;
+
+    examplesManifest.push({
+      id: base.toLowerCase(),
+      filename: file,
+      library: 'examples',
+      path: `./examples/${file}`,
+      title: meta ? meta.title : base.toUpperCase(),
+      description: meta ? meta.description : `Nytt BASIC-exempel (${file})`,
+      page: null,
+      dialect: meta ? meta.dialect : 'BASIC-WASM',
+      lines: lineCount,
+      bytes: Buffer.byteLength(raw, 'utf8'),
+    });
+  }
+  cleanStaleBasFiles(examplesOutDir, examplesKeep);
+  fs.writeFileSync(
+    path.join(examplesOutDir, 'manifest.json'),
+    JSON.stringify(examplesManifest, null, 2),
+    'utf8'
+  );
+
   if (!quiet) {
     console.log(
-      `Bundled ${manifest.length} BASIC programs into public/games/manifest.json (OCR errata applied to ${totalPatchedFiles} files)`
+      `Bundled ${classicManifest.length} classic programs into public/games/manifest.json (OCR errata applied to ${totalPatchedFiles} files) and ${examplesManifest.length} custom examples into public/examples/manifest.json`
     );
   }
-  return manifest;
+  return { classicManifest, examplesManifest };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {

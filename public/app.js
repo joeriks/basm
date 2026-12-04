@@ -77,6 +77,8 @@ class BasicTerminalApp {
     this.decoder = new TextDecoder('utf-8');
     this.bell = new BellSynth();
 
+    this.classicManifest = [];
+    this.examplesManifest = [];
     this.manifest = [];
     this.currentGame = null;
 
@@ -124,6 +126,7 @@ class BasicTerminalApp {
     this.mobileInputEl = document.getElementById('mobileInput');
 
     this.btnLibrary = document.getElementById('btnLibrary');
+    this.btnExamples = document.getElementById('btnExamples');
     this.btnEditor = document.getElementById('btnEditor');
     this.btnRun = document.getElementById('btnRun');
     this.btnBreak = document.getElementById('btnBreak');
@@ -139,11 +142,15 @@ class BasicTerminalApp {
     this.btnFullscreen = document.getElementById('btnFullscreen');
 
     this.libraryDrawer = document.getElementById('libraryDrawer');
+    this.examplesDrawer = document.getElementById('examplesDrawer');
     this.editorDrawer = document.getElementById('editorDrawer');
     this.drawerBackdrop = document.getElementById('drawerBackdrop');
     this.librarySearch = document.getElementById('librarySearch');
     this.libraryList = document.getElementById('libraryList');
     this.gameCountBadge = document.getElementById('gameCountBadge');
+    this.examplesSearch = document.getElementById('examplesSearch');
+    this.examplesList = document.getElementById('examplesList');
+    this.exampleCountBadge = document.getElementById('exampleCountBadge');
 
     this.codeEditor = document.getElementById('codeEditor');
     this.editorFileLabel = document.getElementById('editorFileLabel');
@@ -306,24 +313,52 @@ class BasicTerminalApp {
     this.wasm.setSeed(seed);
   }
 
-  async loadManifest() {
+  getEntryUrl(entry) {
+    if (!entry) return '';
+    if (entry.path) return entry.path;
+    const baseDir = entry.library === 'examples' ? './examples' : './games';
+    return `${baseDir}/${entry.filename}`;
+  }
+
+  async fetchManifestList(url, defaultLibrary) {
     try {
-      const res = await fetch(`./games/manifest.json?t=${Date.now()}`, { cache: 'no-store' });
-      if (res.ok) {
-        this.manifest = await res.json();
-        this.gameCountBadge.textContent = String(this.manifest.length);
-        this.renderLibrary(this.librarySearch ? this.librarySearch.value : '');
-      }
+      const res = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return [];
+      const items = await res.json();
+      if (!Array.isArray(items)) return [];
+      return items.map((item) => ({
+        ...item,
+        library: item.library || defaultLibrary,
+        path: item.path || `${defaultLibrary === 'examples' ? './examples' : './games'}/${item.filename}`,
+      }));
     } catch {
-      this.manifest = [];
+      return [];
     }
+  }
+
+  async loadManifest() {
+    const [classic, examples] = await Promise.all([
+      this.fetchManifestList('./games/manifest.json', 'classic'),
+      this.fetchManifestList('./examples/manifest.json', 'examples'),
+    ]);
+    this.classicManifest = classic;
+    this.examplesManifest = examples;
+    this.manifest = [...classic, ...examples];
+    if (this.gameCountBadge) {
+      this.gameCountBadge.textContent = String(classic.length);
+    }
+    if (this.exampleCountBadge) {
+      this.exampleCountBadge.textContent = String(examples.length);
+    }
+    this.renderLibrary(this.librarySearch ? this.librarySearch.value : '');
+    this.renderExamples(this.examplesSearch ? this.examplesSearch.value : '');
   }
 
   printBanner() {
     this.appendOutput(
       'DEC BASIC-PLUS / EDUSYSTEM WEBASSEMBLY VM\n' +
-      `101 BASIC COMPUTER GAMES (MARCH 1975) · ${this.manifest.length} SPEL INLADDADE\n` +
-      'SKRIV "CATALOG" FÖR SPEL, "OLD <NAMN>" + "RUN" ELLER ÖPPNA BIBLIOTEK.\n' +
+      `101 BASIC COMPUTER GAMES (1975): ${this.classicManifest.length} KLASSIKER · NYA EXEMPEL: ${this.examplesManifest.length}\n` +
+      'SKRIV "CATALOG" / "CATALOG NYA", "OLD <NAMN>" + "RUN" ELLER ÖPPNA BIBLIOTEK.\n' +
       'TRYCK ALT+ENTER / F11 FÖR HELSKÄRM (KRÄVS FÖR REDIGERING).\n' +
       'SKRIV "WIDTH 72|80|132" FÖR BREDD, CTRL+C FÖR ATT AVBRYTA.\n\n'
     );
@@ -608,7 +643,7 @@ class BasicTerminalApp {
       return;
     }
     try {
-      const res = await fetch(`./games/${entry.filename}?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`${this.getEntryUrl(entry)}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) {
         this.showReadyPrompt();
         return;
@@ -642,7 +677,7 @@ class BasicTerminalApp {
     this.closeAllDrawers();
     this.cancelTimers();
     try {
-      const res = await fetch(`./games/${entry.filename}?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`${this.getEntryUrl(entry)}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const src = await res.text();
       this.currentGame = entry;
@@ -681,7 +716,7 @@ class BasicTerminalApp {
     const entry = this.currentGame;
     this.cancelTimers();
     try {
-      const res = await fetch(`./games/${entry.filename}?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`${this.getEntryUrl(entry)}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const src = await res.text();
       const len = this.writeInBuf(src);
@@ -726,7 +761,10 @@ class BasicTerminalApp {
         if (!msg || msg.type !== 'bas-changed') return;
         await this.loadManifest();
         if (this.currentGame && this.currentGame.id === msg.id) {
-          const updated = this.manifest.find((m) => m.id === msg.id);
+          const updated =
+            this.manifest.find(
+              (m) => m.id === msg.id && (!msg.library || m.library === msg.library)
+            ) || this.manifest.find((m) => m.id === msg.id);
           if (updated) this.currentGame = updated;
           const st = this.wasm ? this.wasm.getStatus() : STATUS.IDLE;
           const wasActive =
@@ -849,8 +887,16 @@ class BasicTerminalApp {
     const upper = trimmed.toUpperCase();
 
     // Terminal REPL extensions: CATALOG / CAT / DIR, RELOAD / RL, and OLD <name> / LOAD <name>
-    if (upper === 'CATALOG' || upper === 'CAT' || upper === 'DIR') {
-      this.printCatalog();
+    const catalogMatch = upper.match(/^(?:CATALOG|CAT|DIR)(?:\s+([A-Z0-9_-]+))?$/);
+    if (catalogMatch) {
+      const arg = catalogMatch[1] || '';
+      const filter =
+        arg === 'NYA' || arg === 'EXEMPEL' || arg === 'EXAMPLES'
+          ? 'examples'
+          : arg === 'KLASSIKER' || arg === 'CLASSIC' || arg === '1975'
+            ? 'classic'
+            : 'all';
+      this.printCatalog(filter);
       this.showReadyPrompt();
       return;
     }
@@ -897,20 +943,34 @@ class BasicTerminalApp {
     }
   }
 
-  printCatalog() {
-    if (!this.manifest.length) {
-      this.appendOutput('INGA SPEL INLADDADE.\n');
-      return;
-    }
+  formatCatalogSection(heading, items) {
+    if (!items.length) return '';
     const perRow = Math.max(3, Math.floor(this.termCols / 12));
-    let out = '';
-    for (let i = 0; i < this.manifest.length; i++) {
-      const m = this.manifest[i];
-      out += m.id.toUpperCase().padEnd(11, ' ');
+    let out = `=== ${heading} (${items.length}) ===\n`;
+    for (let i = 0; i < items.length; i++) {
+      out += items[i].id.toUpperCase().padEnd(11, ' ');
       if ((i + 1) % perRow === 0) out += '\n';
     }
     if (!out.endsWith('\n')) out += '\n';
-    out += `\nTOTALT ${this.manifest.length} PROGRAM. SKRIV "OLD <NAMN>" SEDAN "RUN".\n`;
+    return out + '\n';
+  }
+
+  printCatalog(filter = 'all') {
+    let out = '';
+    let shown = 0;
+    if (filter === 'all' || filter === 'examples') {
+      out += this.formatCatalogSection('NYA EXEMPEL', this.examplesManifest);
+      shown += this.examplesManifest.length;
+    }
+    if (filter === 'all' || filter === 'classic') {
+      out += this.formatCatalogSection('101 BASIC COMPUTER GAMES 1975', this.classicManifest);
+      shown += this.classicManifest.length;
+    }
+    if (shown === 0) {
+      this.appendOutput('INGA PROGRAM INLADDADE.\n');
+      return;
+    }
+    out += `TOTALT ${shown} PROGRAM. SKRIV "OLD <NAMN>" SEDAN "RUN".\n`;
     this.appendOutput(out);
   }
 
@@ -931,18 +991,45 @@ class BasicTerminalApp {
   }
 
   renderLibrary(query) {
-    const q = query.trim().toLowerCase();
+    this.renderProgramList(
+      this.libraryList,
+      this.classicManifest,
+      query,
+      'Inga klassiska spel matchade sökningen.'
+    );
+  }
+
+  renderExamples(query) {
+    this.renderProgramList(
+      this.examplesList,
+      this.examplesManifest,
+      query,
+      'Inga nya exempel ännu. Lägg .bas-filer i mappen examples/.'
+    );
+  }
+
+  renderProgramList(listEl, items, query, emptyText) {
+    if (!listEl) return;
+    const q = String(query || '').trim().toLowerCase();
     const filtered = q
-      ? this.manifest.filter(
+      ? items.filter(
           (m) =>
             m.title.toLowerCase().includes(q) ||
             m.id.includes(q) ||
             m.description.toLowerCase().includes(q) ||
             m.dialect.toLowerCase().includes(q)
         )
-      : this.manifest;
+      : items;
 
-    this.libraryList.innerHTML = '';
+    listEl.innerHTML = '';
+    if (filtered.length === 0) {
+      const emptyEl = document.createElement('p');
+      emptyEl.className = 'drawer-sub';
+      emptyEl.textContent = emptyText;
+      listEl.appendChild(emptyEl);
+      return;
+    }
+
     const frag = document.createDocumentFragment();
     for (const entry of filtered) {
       const card = document.createElement('div');
@@ -989,7 +1076,7 @@ class BasicTerminalApp {
       card.appendChild(actions);
       frag.appendChild(card);
     }
-    this.libraryList.appendChild(frag);
+    listEl.appendChild(frag);
   }
 
   openDrawer(drawerEl) {
@@ -1002,6 +1089,10 @@ class BasicTerminalApp {
   closeAllDrawers() {
     this.libraryDrawer.classList.remove('open');
     this.libraryDrawer.setAttribute('aria-hidden', 'true');
+    if (this.examplesDrawer) {
+      this.examplesDrawer.classList.remove('open');
+      this.examplesDrawer.setAttribute('aria-hidden', 'true');
+    }
     this.editorDrawer.classList.remove('open');
     this.editorDrawer.setAttribute('aria-hidden', 'true');
     this.drawerBackdrop.classList.add('hidden');
@@ -1164,6 +1255,15 @@ class BasicTerminalApp {
           }
           return;
         }
+        if (k === 'j') {
+          e.preventDefault();
+          if (this.examplesDrawer.classList.contains('open')) this.closeAllDrawers();
+          else {
+            this.openDrawer(this.examplesDrawer);
+            this.examplesSearch.focus();
+          }
+          return;
+        }
         if (k === 'e') {
           e.preventDefault();
           if (!canEditProgram(this.isFullscreen())) {
@@ -1198,7 +1298,11 @@ class BasicTerminalApp {
           this.stageEl.focus();
           return;
         }
-        if (this.libraryDrawer.classList.contains('open') || this.editorDrawer.classList.contains('open')) {
+        if (
+          this.libraryDrawer.classList.contains('open') ||
+          (this.examplesDrawer && this.examplesDrawer.classList.contains('open')) ||
+          this.editorDrawer.classList.contains('open')
+        ) {
           this.closeAllDrawers();
           this.stageEl.focus();
         } else if (this.fallbackFullscreen) {
@@ -1469,6 +1573,12 @@ class BasicTerminalApp {
       this.openDrawer(this.libraryDrawer);
       this.librarySearch.focus();
     });
+    if (this.btnExamples) {
+      this.btnExamples.addEventListener('click', () => {
+        this.openDrawer(this.examplesDrawer);
+        this.examplesSearch.focus();
+      });
+    }
     this.btnEditor.addEventListener('click', () => {
       if (!canEditProgram(this.isFullscreen())) {
         this.notifyEditLocked(true);
@@ -1602,6 +1712,11 @@ class BasicTerminalApp {
     this.librarySearch.addEventListener('input', () => {
       this.renderLibrary(this.librarySearch.value);
     });
+    if (this.examplesSearch) {
+      this.examplesSearch.addEventListener('input', () => {
+        this.renderExamples(this.examplesSearch.value);
+      });
+    }
 
     // Editor controls
     this.btnLoadAndRun.addEventListener('click', () => {

@@ -39,7 +39,8 @@ function resolveBasPath(target) {
 
   const clean = target.toLowerCase().replace(/\.bas$/i, '');
   const candidates = [
-    path.resolve('games', `${clean}.bas`),
+    path.resolve('examples', `${clean}.bas`),
+    path.resolve('public/examples', `${clean}.bas`),
     path.resolve('public/games', `${clean}.bas`),
     path.resolve('vendor/101-basic-games', `${clean}.bas`),
   ];

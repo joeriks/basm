@@ -5,7 +5,13 @@ import assert from 'node:assert/strict';
 import { WasmBasicHarness, STATUS } from './harness.mjs';
 
 const gamesDir = path.resolve('public/games');
-const manifest = JSON.parse(fs.readFileSync(path.join(gamesDir, 'manifest.json'), 'utf8'));
+const examplesDir = path.resolve('public/examples');
+const classicManifest = JSON.parse(fs.readFileSync(path.join(gamesDir, 'manifest.json'), 'utf8'));
+const examplesManifest = JSON.parse(fs.readFileSync(path.join(examplesDir, 'manifest.json'), 'utf8'));
+const allEntries = [
+  ...classicManifest.map((entry) => ({ ...entry, baseDir: gamesDir })),
+  ...examplesManifest.map((entry) => ({ ...entry, baseDir: examplesDir })),
+];
 
 function chooseInputForPrompt(gameId, tail, turn) {
   const u = tail.toUpperCase();
@@ -117,15 +123,15 @@ function chooseInputForPrompt(gameId, tail, turn) {
   return nums[turn % nums.length];
 }
 
-test('All programs in manifest (101 BASIC Computer Games + extras) load and run without interpreter errors', async () => {
+async function runCorpusEntries(label, entries, baseDir) {
   const vm = await WasmBasicHarness.create();
   const failures = [];
   const results = [];
 
-  for (const entry of manifest) {
+  for (const entry of entries) {
     vm.init();
     vm.setSeed(12345);
-    const src = fs.readFileSync(path.join(gamesDir, entry.filename), 'utf8');
+    const src = fs.readFileSync(path.join(baseDir, entry.filename), 'utf8');
     const lineCount = vm.loadProgram(src);
     assert.ok(lineCount > 0, `${entry.filename} should load >0 lines`);
 
@@ -154,12 +160,12 @@ test('All programs in manifest (101 BASIC Computer Games + extras) load and run 
       } else if (status === STATUS.HALTED) {
         const chain = vm.getChainTarget();
         if (chain) {
-          const targetFile = manifest.find(
+          const targetFile = allEntries.find(
             (m) => m.id === chain.trim().toLowerCase()
           );
           if (targetFile) {
             const chainSrc = fs.readFileSync(
-              path.join(gamesDir, targetFile.filename),
+              path.join(targetFile.baseDir, targetFile.filename),
               'utf8'
             );
             vm.loadProgram(chainSrc);
@@ -192,7 +198,7 @@ test('All programs in manifest (101 BASIC Computer Games + extras) load and run 
     }
   }
 
-  console.log(`\nCorpus Summary: ${results.length - failures.length}/${results.length} passed with output and zero errors.`);
+  console.log(`\n${label}: ${results.length - failures.length}/${results.length} passed with output and zero errors.`);
   if (failures.length > 0) {
     console.log('\nFailures:');
     for (const f of failures) {
@@ -201,4 +207,14 @@ test('All programs in manifest (101 BASIC Computer Games + extras) load and run 
   }
 
   assert.equal(failures.length, 0, `${failures.length} games failed or produced empty output`);
+}
+
+test('All 108 classic programs in public/games/manifest.json load and run without interpreter errors', async () => {
+  assert.equal(classicManifest.length, 108, 'Expected strictly 108 classic 1975 programs');
+  await runCorpusEntries('Classic 1975 Corpus', classicManifest, gamesDir);
+});
+
+test('All custom examples in public/examples/manifest.json load and run without interpreter errors', async () => {
+  assert.ok(examplesManifest.length >= 1, 'Expected at least 1 custom example in public/examples/manifest.json');
+  await runCorpusEntries('Custom Examples Corpus', examplesManifest, examplesDir);
 });

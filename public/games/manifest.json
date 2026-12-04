@@ -2,6 +2,8 @@
   {
     "id": "1check",
     "filename": "1check.bas",
+    "library": "classic",
+    "path": "./games/1check.bas",
     "title": "1CHECK",
     "description": "Challenging game to remove checkers from a board",
     "page": 163,
@@ -12,6 +14,8 @@
   {
     "id": "23mtch",
     "filename": "23mtch.bas",
+    "library": "classic",
+    "path": "./games/23mtch.bas",
     "title": "23MTCH",
     "description": "Game of 23 matches—try not to take the last one",
     "page": 226,
@@ -22,6 +26,8 @@
   {
     "id": "3dplot",
     "filename": "3dplot.bas",
+    "library": "classic",
+    "path": "./games/3dplot.bas",
     "title": "3D PLOT",
     "description": "Plots families of curves—looks 3-dimensional",
     "page": 216,
@@ -32,6 +38,8 @@
   {
     "id": "aceydu",
     "filename": "aceydu.bas",
+    "library": "classic",
+    "path": "./games/aceydu.bas",
     "title": "ACEYDU",
     "description": "Play acey-ducey with the computer",
     "page": 13,
@@ -42,6 +50,8 @@
   {
     "id": "amazin",
     "filename": "amazin.bas",
+    "library": "classic",
+    "path": "./games/amazin.bas",
     "title": "AMAZIN",
     "description": "Computer constructs a maze",
     "page": 15,
@@ -52,6 +62,8 @@
   {
     "id": "animal",
     "filename": "animal.bas",
+    "library": "classic",
+    "path": "./games/animal.bas",
     "title": "ANIMAL",
     "description": "Computer guesses animals and learns new ones from you",
     "page": 17,
@@ -62,6 +74,8 @@
   {
     "id": "awari",
     "filename": "awari.bas",
+    "library": "classic",
+    "path": "./games/awari.bas",
     "title": "AWARI",
     "description": "Ancient game of rotating beans in pits",
     "page": 19,
@@ -72,6 +86,8 @@
   {
     "id": "bagels",
     "filename": "bagels.bas",
+    "library": "classic",
+    "path": "./games/bagels.bas",
     "title": "BAGELS",
     "description": "1975 BASIC program (bagels.bas)",
     "page": null,
@@ -82,6 +98,8 @@
   {
     "id": "banner",
     "filename": "banner.bas",
+    "library": "classic",
+    "path": "./games/banner.bas",
     "title": "BANNER",
     "description": "Prints any message on a large banner",
     "page": 24,
@@ -92,6 +110,8 @@
   {
     "id": "basbal",
     "filename": "basbal.bas",
+    "library": "classic",
+    "path": "./games/basbal.bas",
     "title": "BASBAL",
     "description": "Baseball game",
     "page": 26,
@@ -102,6 +122,8 @@
   {
     "id": "basbl1",
     "filename": "basbl1.bas",
+    "library": "classic",
+    "path": "./games/basbl1.bas",
     "title": "BASBL1",
     "description": "1975 BASIC program (basbl1.bas)",
     "page": null,
@@ -112,6 +134,8 @@
   {
     "id": "basket",
     "filename": "basket.bas",
+    "library": "classic",
+    "path": "./games/basket.bas",
     "title": "BASKET",
     "description": "Basketball game",
     "page": 29,
@@ -122,6 +146,8 @@
   {
     "id": "batnum",
     "filename": "batnum.bas",
+    "library": "classic",
+    "path": "./games/batnum.bas",
     "title": "BATNUM",
     "description": "Match wits in a battle of numbers vs. the computer",
     "page": 32,
@@ -132,6 +158,8 @@
   {
     "id": "battle",
     "filename": "battle.bas",
+    "library": "classic",
+    "path": "./games/battle.bas",
     "title": "BATTLE",
     "description": "Decode a matrix to locate enemy battleship",
     "page": 34,
@@ -140,18 +168,10 @@
     "bytes": 4195
   },
   {
-    "id": "bilspel",
-    "filename": "bilspel.bas",
-    "title": "BILSPEL",
-    "description": "Enkelt bilspel: styr + med piltangenter/WASD runt en X-bana med svängar",
-    "page": null,
-    "dialect": "BASIC-WASM (INKEY$)",
-    "lines": 69,
-    "bytes": 2459
-  },
-  {
     "id": "bingo",
     "filename": "bingo.bas",
+    "library": "classic",
+    "path": "./games/bingo.bas",
     "title": "BINGO",
     "description": "Computer prints your card and calls the numbers",
     "page": 36,
@@ -162,6 +182,8 @@
   {
     "id": "blkjac",
     "filename": "blkjac.bas",
+    "library": "classic",
+    "path": "./games/blkjac.bas",
     "title": "BLKJAC",
     "description": "Blackjack (very comprehensive), Las Vegas rules",
     "page": 39,
@@ -172,6 +194,8 @@
   {
     "id": "blkjak",
     "filename": "blkjak.bas",
+    "library": "classic",
+    "path": "./games/blkjak.bas",
     "title": "BLKJAK",
     "description": "Blackjack (standard game)",
     "page": 42,
@@ -182,6 +206,8 @@
   {
     "id": "boat",
     "filename": "boat.bas",
+    "library": "classic",
+    "path": "./games/boat.bas",
     "title": "BOAT",
     "description": "Destroy a gunboat from your submarine",
     "page": 43,
@@ -192,6 +218,8 @@
   {
     "id": "bomber",
     "filename": "bomber.bas",
+    "library": "classic",
+    "path": "./games/bomber.bas",
     "title": "BOMBER",
     "description": "Fly World War II bombing missions",
     "page": 45,
@@ -202,6 +230,8 @@
   {
     "id": "bounce",
     "filename": "bounce.bas",
+    "library": "classic",
+    "path": "./games/bounce.bas",
     "title": "BOUNCE",
     "description": "Plot a bouncing ball",
     "page": 47,
@@ -212,6 +242,8 @@
   {
     "id": "bowl",
     "filename": "bowl.bas",
+    "library": "classic",
+    "path": "./games/bowl.bas",
     "title": "BOWL",
     "description": "Bowling at the neighborhood lanes",
     "page": 48,
@@ -222,6 +254,8 @@
   {
     "id": "boxing",
     "filename": "boxing.bas",
+    "library": "classic",
+    "path": "./games/boxing.bas",
     "title": "BOXING",
     "description": "3-round Olympic boxing match",
     "page": 50,
@@ -232,6 +266,8 @@
   {
     "id": "bug",
     "filename": "bug.bas",
+    "library": "classic",
+    "path": "./games/bug.bas",
     "title": "BUG",
     "description": "Roll dice vs. the computer to draw a bug",
     "page": 52,
@@ -242,6 +278,8 @@
   {
     "id": "buleye",
     "filename": "buleye.bas",
+    "library": "classic",
+    "path": "./games/buleye.bas",
     "title": "BULEYE",
     "description": "Throw darts",
     "page": 57,
@@ -252,6 +290,8 @@
   {
     "id": "bull",
     "filename": "bull.bas",
+    "library": "classic",
+    "path": "./games/bull.bas",
     "title": "BULL",
     "description": "You're the matador in a championship bullfight",
     "page": 59,
@@ -262,6 +302,8 @@
   {
     "id": "bullcow",
     "filename": "bullcow.bas",
+    "library": "classic",
+    "path": "./games/bullcow.bas",
     "title": "BULLCOW",
     "description": "1975 BASIC program (bullcow.bas)",
     "page": null,
@@ -272,6 +314,8 @@
   {
     "id": "buzzwd",
     "filename": "buzzwd.bas",
+    "library": "classic",
+    "path": "./games/buzzwd.bas",
     "title": "BUZZWD",
     "description": "Compose your speeches with the latest buzzwords",
     "page": 63,
@@ -282,6 +326,8 @@
   {
     "id": "calndr",
     "filename": "calndr.bas",
+    "library": "classic",
+    "path": "./games/calndr.bas",
     "title": "CALNDR",
     "description": "Calendar for any year",
     "page": 65,
@@ -292,6 +338,8 @@
   {
     "id": "canam",
     "filename": "canam.bas",
+    "library": "classic",
+    "path": "./games/canam.bas",
     "title": "CAN-AM",
     "description": "Drive a Group 7 car in a Can-Am road race",
     "page": 67,
@@ -302,6 +350,8 @@
   {
     "id": "change",
     "filename": "change.bas",
+    "library": "classic",
+    "path": "./games/change.bas",
     "title": "CHANGE",
     "description": "Computer imitates a cashier",
     "page": 72,
@@ -312,6 +362,8 @@
   {
     "id": "checkr",
     "filename": "checkr.bas",
+    "library": "classic",
+    "path": "./games/checkr.bas",
     "title": "CHECKR",
     "description": "Game of checkers",
     "page": 73,
@@ -322,6 +374,8 @@
   {
     "id": "chemst",
     "filename": "chemst.bas",
+    "library": "classic",
+    "path": "./games/chemst.bas",
     "title": "CHEMST",
     "description": "Dilute kryptocyanic acid to make it harmless",
     "page": 76,
@@ -332,6 +386,8 @@
   {
     "id": "chief",
     "filename": "chief.bas",
+    "library": "classic",
+    "path": "./games/chief.bas",
     "title": "CHIEF",
     "description": "Silly arithmetic drill",
     "page": 77,
@@ -342,6 +398,8 @@
   {
     "id": "chomp",
     "filename": "chomp.bas",
+    "library": "classic",
+    "path": "./games/chomp.bas",
     "title": "CHOMP",
     "description": "Eat a cookie avoiding the poison piece (2 or more players)",
     "page": 78,
@@ -352,6 +410,8 @@
   {
     "id": "civilw",
     "filename": "civilw.bas",
+    "library": "classic",
+    "path": "./games/civilw.bas",
     "title": "CIVILW",
     "description": "Fight the Civil War",
     "page": 80,
@@ -362,6 +422,8 @@
   {
     "id": "craps",
     "filename": "craps.bas",
+    "library": "classic",
+    "path": "./games/craps.bas",
     "title": "CRAPS",
     "description": "Play craps (dice), Las Vegas style",
     "page": 83,
@@ -372,6 +434,8 @@
   {
     "id": "cube",
     "filename": "cube.bas",
+    "library": "classic",
+    "path": "./games/cube.bas",
     "title": "CUBE",
     "description": "Negotiate a 3-D cube avoiding hidden landmines",
     "page": 85,
@@ -382,6 +446,8 @@
   {
     "id": "diamnd",
     "filename": "diamnd.bas",
+    "library": "classic",
+    "path": "./games/diamnd.bas",
     "title": "DIAMND",
     "description": "Prints 1-page diamond patterns",
     "page": 87,
@@ -392,6 +458,8 @@
   {
     "id": "dice",
     "filename": "dice.bas",
+    "library": "classic",
+    "path": "./games/dice.bas",
     "title": "DICE",
     "description": "Summarizes dice rolls",
     "page": 89,
@@ -402,6 +470,8 @@
   {
     "id": "digits",
     "filename": "digits.bas",
+    "library": "classic",
+    "path": "./games/digits.bas",
     "title": "DIGITS",
     "description": "Computer tries to guess digits you select at random",
     "page": 91,
@@ -412,6 +482,8 @@
   {
     "id": "dogs",
     "filename": "dogs.bas",
+    "library": "classic",
+    "path": "./games/dogs.bas",
     "title": "DOGS",
     "description": "Penny arcade dog race",
     "page": 93,
@@ -422,6 +494,8 @@
   {
     "id": "even",
     "filename": "even.bas",
+    "library": "classic",
+    "path": "./games/even.bas",
     "title": "EVEN",
     "description": "Take objects from a pile--try to end with an even number",
     "page": 96,
@@ -432,6 +506,8 @@
   {
     "id": "even1",
     "filename": "even1.bas",
+    "library": "classic",
+    "path": "./games/even1.bas",
     "title": "EVEN1",
     "description": "Same as EVEN--computer improves its play",
     "page": 98,
@@ -442,6 +518,8 @@
   {
     "id": "fipfop",
     "filename": "fipfop.bas",
+    "library": "classic",
+    "path": "./games/fipfop.bas",
     "title": "FIPFOP",
     "description": "Solitaire logic game--change a row of Xs to Os",
     "page": 99,
@@ -452,6 +530,8 @@
   {
     "id": "footbl",
     "filename": "footbl.bas",
+    "library": "classic",
+    "path": "./games/footbl.bas",
     "title": "FOOTBL",
     "description": "Professional football (very comprehensive)",
     "page": 101,
@@ -462,6 +542,8 @@
   {
     "id": "fotbal",
     "filename": "fotbal.bas",
+    "library": "classic",
+    "path": "./games/fotbal.bas",
     "title": "FOTBAL",
     "description": "1975 BASIC program (fotbal.bas)",
     "page": null,
@@ -472,6 +554,8 @@
   {
     "id": "furs",
     "filename": "furs.bas",
+    "library": "classic",
+    "path": "./games/furs.bas",
     "title": "FURS",
     "description": "Trade furs with the white man",
     "page": 106,
@@ -482,6 +566,8 @@
   {
     "id": "golf",
     "filename": "golf.bas",
+    "library": "classic",
+    "path": "./games/golf.bas",
     "title": "GOLF",
     "description": "Golf game—choose your clubs and swing",
     "page": 109,
@@ -492,6 +578,8 @@
   {
     "id": "gomoko",
     "filename": "gomoko.bas",
+    "library": "classic",
+    "path": "./games/gomoko.bas",
     "title": "GOMOKO",
     "description": "Ancient board game of logic and strategy",
     "page": 110,
@@ -502,6 +590,8 @@
   {
     "id": "guess",
     "filename": "guess.bas",
+    "library": "classic",
+    "path": "./games/guess.bas",
     "title": "GUESS",
     "description": "Guess a mystery number—computer gives you clues",
     "page": 113,
@@ -512,6 +602,8 @@
   {
     "id": "guner1",
     "filename": "guner1.bas",
+    "library": "classic",
+    "path": "./games/guner1.bas",
     "title": "GUNER1",
     "description": "Fire a cannon at a moving target",
     "page": 116,
@@ -522,6 +614,8 @@
   {
     "id": "gunner",
     "filename": "gunner.bas",
+    "library": "classic",
+    "path": "./games/gunner.bas",
     "title": "GUNNER",
     "description": "Fire a cannon at a stationary target",
     "page": 115,
@@ -532,6 +626,8 @@
   {
     "id": "hang",
     "filename": "hang.bas",
+    "library": "classic",
+    "path": "./games/hang.bas",
     "title": "HANG",
     "description": "Hangman word guessing game",
     "page": 118,
@@ -542,6 +638,8 @@
   {
     "id": "hello",
     "filename": "hello.bas",
+    "library": "classic",
+    "path": "./games/hello.bas",
     "title": "HELLO",
     "description": "Computer becomes your friendly psychiatrist",
     "page": 120,
@@ -552,6 +650,8 @@
   {
     "id": "hex",
     "filename": "hex.bas",
+    "library": "classic",
+    "path": "./games/hex.bas",
     "title": "HEX",
     "description": "Hexapawn game",
     "page": 122,
@@ -562,6 +662,8 @@
   {
     "id": "hi-lo",
     "filename": "hi-lo.bas",
+    "library": "classic",
+    "path": "./games/hi-lo.bas",
     "title": "HI-LO",
     "description": "Try to hit the mystery jackpot",
     "page": 124,
@@ -572,6 +674,8 @@
   {
     "id": "hi-q",
     "filename": "hi-q.bas",
+    "library": "classic",
+    "path": "./games/hi-q.bas",
     "title": "HI-Q",
     "description": "Try to remove all the pegs from a board",
     "page": 126,
@@ -582,6 +686,8 @@
   {
     "id": "hmrabi",
     "filename": "hmrabi.bas",
+    "library": "classic",
+    "path": "./games/hmrabi.bas",
     "title": "HMRABI",
     "description": "Govern the ancient city-state of Sumeria",
     "page": 128,
@@ -592,6 +698,8 @@
   {
     "id": "hockey",
     "filename": "hockey.bas",
+    "library": "classic",
+    "path": "./games/hockey.bas",
     "title": "HOCKEY",
     "description": "Ice hockey vs. Cornell",
     "page": 130,
@@ -602,6 +710,8 @@
   {
     "id": "horses",
     "filename": "horses.bas",
+    "library": "classic",
+    "path": "./games/horses.bas",
     "title": "HORSES",
     "description": "Off-track betting on a horse race",
     "page": 133,
@@ -612,6 +722,8 @@
   {
     "id": "hurkle",
     "filename": "hurkle.bas",
+    "library": "classic",
+    "path": "./games/hurkle.bas",
     "title": "HURKLE",
     "description": "Find the Hurkle hiding on a 10x10 grid",
     "page": 135,
@@ -622,6 +734,8 @@
   {
     "id": "kinema",
     "filename": "kinema.bas",
+    "library": "classic",
+    "path": "./games/kinema.bas",
     "title": "KINEMA",
     "description": "Drill in simple kinematics",
     "page": 137,
@@ -632,6 +746,8 @@
   {
     "id": "king",
     "filename": "king.bas",
+    "library": "classic",
+    "path": "./games/king.bas",
     "title": "KING",
     "description": "Govern a modern island kingdom wisely",
     "page": 138,
@@ -642,6 +758,8 @@
   {
     "id": "letter",
     "filename": "letter.bas",
+    "library": "classic",
+    "path": "./games/letter.bas",
     "title": "LETTER",
     "description": "Guess a mystery letter—computer gives you clues",
     "page": 141,
@@ -652,6 +770,8 @@
   {
     "id": "life",
     "filename": "life.bas",
+    "library": "classic",
+    "path": "./games/life.bas",
     "title": "LIFE",
     "description": "John Conway's Game of Life",
     "page": 143,
@@ -662,6 +782,8 @@
   {
     "id": "life2",
     "filename": "life2.bas",
+    "library": "classic",
+    "path": "./games/life2.bas",
     "title": "LIFE-2",
     "description": "Competitive game of life (2 or more players)",
     "page": 146,
@@ -672,6 +794,8 @@
   {
     "id": "litqz",
     "filename": "litqz.bas",
+    "library": "classic",
+    "path": "./games/litqz.bas",
     "title": "LITQZ",
     "description": "Children's literature quiz",
     "page": 148,
@@ -682,6 +806,8 @@
   {
     "id": "mathd",
     "filename": "mathd.bas",
+    "library": "classic",
+    "path": "./games/mathd.bas",
     "title": "MATHD",
     "description": "Children's arithmetic drill using pictures of dice",
     "page": 151,
@@ -692,6 +818,8 @@
   {
     "id": "mnopfl",
     "filename": "mnopfl.bas",
+    "library": "classic",
+    "path": "./games/mnopfl.bas",
     "title": "MNOPFL",
     "description": "1975 BASIC program (mnopfl.bas)",
     "page": null,
@@ -702,6 +830,8 @@
   {
     "id": "mnoply",
     "filename": "mnoply.bas",
+    "library": "classic",
+    "path": "./games/mnoply.bas",
     "title": "MNOPLY",
     "description": "Monopoly for 2 players",
     "page": 153,
@@ -712,6 +842,8 @@
   {
     "id": "mugwump",
     "filename": "mugwump.bas",
+    "library": "classic",
+    "path": "./games/mugwump.bas",
     "title": "MUGWUMP",
     "description": "1975 BASIC program (mugwump.bas)",
     "page": null,
@@ -722,6 +854,8 @@
   {
     "id": "nicoma",
     "filename": "nicoma.bas",
+    "library": "classic",
+    "path": "./games/nicoma.bas",
     "title": "NICOMA",
     "description": "Computer guesses number you think of",
     "page": 158,
@@ -732,6 +866,8 @@
   {
     "id": "nim",
     "filename": "nim.bas",
+    "library": "classic",
+    "path": "./games/nim.bas",
     "title": "NIM",
     "description": "Chinese game of Nim",
     "page": 160,
@@ -742,6 +878,8 @@
   {
     "id": "number",
     "filename": "number.bas",
+    "library": "classic",
+    "path": "./games/number.bas",
     "title": "NUMBER",
     "description": "Silly number matching game",
     "page": 162,
@@ -752,6 +890,8 @@
   {
     "id": "orbit",
     "filename": "orbit.bas",
+    "library": "classic",
+    "path": "./games/orbit.bas",
     "title": "ORBIT",
     "description": "Destroy an orbiting germ-laiden enemy spaceship",
     "page": 165,
@@ -762,6 +902,8 @@
   {
     "id": "pizza",
     "filename": "pizza.bas",
+    "library": "classic",
+    "path": "./games/pizza.bas",
     "title": "PIZZA",
     "description": "Deliver pizzas successfully",
     "page": 167,
@@ -772,6 +914,8 @@
   {
     "id": "poet",
     "filename": "poet.bas",
+    "library": "classic",
+    "path": "./games/poet.bas",
     "title": "POET",
     "description": "Computer composes random poetry",
     "page": 171,
@@ -782,6 +926,8 @@
   {
     "id": "poetry",
     "filename": "poetry.bas",
+    "library": "classic",
+    "path": "./games/poetry.bas",
     "title": "POETRY",
     "description": "Computer composes poetry in 4-part harmony",
     "page": 169,
@@ -792,6 +938,8 @@
   {
     "id": "poker",
     "filename": "poker.bas",
+    "library": "classic",
+    "path": "./games/poker.bas",
     "title": "POKER",
     "description": "Poker game",
     "page": 172,
@@ -802,6 +950,8 @@
   {
     "id": "qubic",
     "filename": "qubic.bas",
+    "library": "classic",
+    "path": "./games/qubic.bas",
     "title": "QUBIC",
     "description": "3-dimensional tic-tac-toe",
     "page": 174,
@@ -812,6 +962,8 @@
   {
     "id": "queen",
     "filename": "queen.bas",
+    "library": "classic",
+    "path": "./games/queen.bas",
     "title": "QUEEN",
     "description": "Move a single chess queen vs. the computer",
     "page": 178,
@@ -822,6 +974,8 @@
   {
     "id": "reverse",
     "filename": "reverse.bas",
+    "library": "classic",
+    "path": "./games/reverse.bas",
     "title": "REVERSE",
     "description": "Order a series of numbers by reversing",
     "page": 178,
@@ -832,6 +986,8 @@
   {
     "id": "rocket",
     "filename": "rocket.bas",
+    "library": "classic",
+    "path": "./games/rocket.bas",
     "title": "ROCKET",
     "description": "Land an Apollo capsule on the moon",
     "page": 180,
@@ -842,6 +998,8 @@
   {
     "id": "rocksp",
     "filename": "rocksp.bas",
+    "library": "classic",
+    "path": "./games/rocksp.bas",
     "title": "ROCKSP",
     "description": "Game of rock, scissors, paper",
     "page": 188,
@@ -852,6 +1010,8 @@
   {
     "id": "rockt1",
     "filename": "rockt1.bas",
+    "library": "classic",
+    "path": "./games/rockt1.bas",
     "title": "ROCKT1",
     "description": "Lunar landing from 500 feet (with plot)",
     "page": 183,
@@ -862,6 +1022,8 @@
   {
     "id": "rockt2",
     "filename": "rockt2.bas",
+    "library": "classic",
+    "path": "./games/rockt2.bas",
     "title": "ROCKT2",
     "description": "Very comprehensive lunar landing",
     "page": 185,
@@ -872,6 +1034,8 @@
   {
     "id": "roulet",
     "filename": "roulet.bas",
+    "library": "classic",
+    "path": "./games/roulet.bas",
     "title": "ROULET",
     "description": "European roulette table",
     "page": 189,
@@ -882,6 +1046,8 @@
   {
     "id": "rusrou",
     "filename": "rusrou.bas",
+    "library": "classic",
+    "path": "./games/rusrou.bas",
     "title": "RUSROU",
     "description": "Russian roulette",
     "page": 192,
@@ -892,6 +1058,8 @@
   {
     "id": "salvo",
     "filename": "salvo.bas",
+    "library": "classic",
+    "path": "./games/salvo.bas",
     "title": "SALVO",
     "description": "Destroy an enemy fleet of ships",
     "page": 193,
@@ -902,6 +1070,8 @@
   {
     "id": "salvo1",
     "filename": "salvo1.bas",
+    "library": "classic",
+    "path": "./games/salvo1.bas",
     "title": "SALVO1",
     "description": "Destroy 4 enemy outposts",
     "page": 195,
@@ -912,6 +1082,8 @@
   {
     "id": "slots",
     "filename": "slots.bas",
+    "library": "classic",
+    "path": "./games/slots.bas",
     "title": "SLOTS",
     "description": "Slot machine (one-arm bandit)",
     "page": 196,
@@ -922,6 +1094,8 @@
   {
     "id": "spcwar",
     "filename": "spcwar.bas",
+    "library": "classic",
+    "path": "./games/spcwar.bas",
     "title": "SPCWAR",
     "description": "1975 BASIC program (spcwar.bas)",
     "page": null,
@@ -932,6 +1106,8 @@
   {
     "id": "splat",
     "filename": "splat.bas",
+    "library": "classic",
+    "path": "./games/splat.bas",
     "title": "SPLAT",
     "description": "Open a parachute at the last possible moment",
     "page": 205,
@@ -942,6 +1118,8 @@
   {
     "id": "stars",
     "filename": "stars.bas",
+    "library": "classic",
+    "path": "./games/stars.bas",
     "title": "STARS",
     "description": "Guess a mystery number—stars give you clues",
     "page": 207,
@@ -952,6 +1130,8 @@
   {
     "id": "stock",
     "filename": "stock.bas",
+    "library": "classic",
+    "path": "./games/stock.bas",
     "title": "STOCK",
     "description": "Stock market simulation",
     "page": 209,
@@ -962,6 +1142,8 @@
   {
     "id": "synonm",
     "filename": "synonm.bas",
+    "library": "classic",
+    "path": "./games/synonm.bas",
     "title": "SYNONM",
     "description": "Word synonym drill",
     "page": 212,
@@ -972,6 +1154,8 @@
   {
     "id": "target",
     "filename": "target.bas",
+    "library": "classic",
+    "path": "./games/target.bas",
     "title": "TARGET",
     "description": "Destroy a target in 3-D space—very tricky",
     "page": 214,
@@ -982,6 +1166,8 @@
   {
     "id": "tictac",
     "filename": "tictac.bas",
+    "library": "classic",
+    "path": "./games/tictac.bas",
     "title": "TICTAC",
     "description": "Tic-tac-toe",
     "page": 218,
@@ -992,6 +1178,8 @@
   {
     "id": "tower",
     "filename": "tower.bas",
+    "library": "classic",
+    "path": "./games/tower.bas",
     "title": "TOWER",
     "description": "Towers of Hanoi puzzle",
     "page": 221,
@@ -1002,6 +1190,8 @@
   {
     "id": "train",
     "filename": "train.bas",
+    "library": "classic",
+    "path": "./games/train.bas",
     "title": "TRAIN",
     "description": "Time-speed-distance quiz",
     "page": 223,
@@ -1012,6 +1202,8 @@
   {
     "id": "trap",
     "filename": "trap.bas",
+    "library": "classic",
+    "path": "./games/trap.bas",
     "title": "TRAP",
     "description": "Trap a mystery number—computer gives you clues",
     "page": 224,
@@ -1022,6 +1214,8 @@
   {
     "id": "ugly",
     "filename": "ugly.bas",
+    "library": "classic",
+    "path": "./games/ugly.bas",
     "title": "UGLY",
     "description": "Silly profile plot of an ugly woman",
     "page": 228,
@@ -1032,6 +1226,8 @@
   {
     "id": "war",
     "filename": "war.bas",
+    "library": "classic",
+    "path": "./games/war.bas",
     "title": "WAR",
     "description": "Card game of war",
     "page": 230,
@@ -1042,6 +1238,8 @@
   {
     "id": "war2",
     "filename": "war2.bas",
+    "library": "classic",
+    "path": "./games/war2.bas",
     "title": "WAR-2",
     "description": "Troop tactics in war",
     "page": 232,
@@ -1052,6 +1250,8 @@
   {
     "id": "wekday",
     "filename": "wekday.bas",
+    "library": "classic",
+    "path": "./games/wekday.bas",
     "title": "WEKDAY",
     "description": "Facts about your birthday",
     "page": 234,
@@ -1062,6 +1262,8 @@
   {
     "id": "word",
     "filename": "word.bas",
+    "library": "classic",
+    "path": "./games/word.bas",
     "title": "WORD",
     "description": "Word guessing game",
     "page": 236,
@@ -1072,6 +1274,8 @@
   {
     "id": "yahtze",
     "filename": "yahtze.bas",
+    "library": "classic",
+    "path": "./games/yahtze.bas",
     "title": "YAHTZE",
     "description": "Dice game of Yahtzee",
     "page": 238,
@@ -1082,6 +1286,8 @@
   {
     "id": "zoop",
     "filename": "zoop.bas",
+    "library": "classic",
+    "path": "./games/zoop.bas",
     "title": "ZOOP",
     "description": "BASIC programmer's nightmare",
     "page": 243,

@@ -680,9 +680,9 @@ test('INKEY$ non-blocking key queue and flicker-free CLS work in WASM', async ()
   assert.equal(out2.trim(), '[WD]');
 });
 
-test('BILSPEL (games/bilspel.bas) renders X-bordered track, steers + with keys, and detects crashes', async () => {
+test('BILSPEL (examples/bilspel.bas) renders X-bordered track, steers + with keys, and detects crashes', async () => {
   const vm = await WasmBasicHarness.create();
-  const src = fs.readFileSync('public/games/bilspel.bas', 'utf8');
+  const src = fs.readFileSync('public/examples/bilspel.bas', 'utf8');
   vm.loadProgram(src);
 
   // 1) Steer down then right around the first bend and quit with 'Q'
@@ -751,4 +751,26 @@ test('BILSPEL (games/bilspel.bas) renders X-bordered track, steers + with keys, 
   assert.equal(st, STATUS.HALTED);
   assert.match(crashOut, /KRASCH! DU KORDE IN I BARRIAREN \(X\)!/);
   assert.equal(vm.bells > 0, true);
+});
+
+test('Classic 1975 library and custom examples library have separate manifests and paths', () => {
+  const classicManifest = JSON.parse(fs.readFileSync('public/games/manifest.json', 'utf8'));
+  const examplesManifest = JSON.parse(fs.readFileSync('public/examples/manifest.json', 'utf8'));
+
+  assert.equal(classicManifest.length, 108);
+  assert.equal(classicManifest.some((e) => e.id === 'bilspel'), false);
+  assert.equal(fs.existsSync('public/games/bilspel.bas'), false);
+  assert.equal(classicManifest.every((e) => e.library === 'classic' && e.path === `./games/${e.filename}`), true);
+
+  assert.ok(examplesManifest.length >= 1);
+  const bilspel = examplesManifest.find((e) => e.id === 'bilspel');
+  assert.ok(bilspel);
+  assert.equal(bilspel.library, 'examples');
+  assert.equal(bilspel.path, './examples/bilspel.bas');
+  assert.equal(fs.existsSync('public/examples/bilspel.bas'), true);
+
+  const acBil = getAutocompleteSuggestions('OLD B', [...classicManifest, ...examplesManifest]);
+  const bilHit = acBil.find((s) => s.label === 'BILSPEL');
+  assert.ok(bilHit);
+  assert.equal(bilHit.detail.startsWith('[NYA EXEMPEL] '), true);
 });

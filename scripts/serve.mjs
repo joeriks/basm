@@ -6,7 +6,8 @@ import { buildManifest } from './build_manifest.mjs';
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.resolve('public');
-const GAMES_SRC_DIR = path.resolve('games');
+const EXAMPLES_SRC_DIR = path.resolve('examples');
+const EXAMPLES_PUB_DIR = path.resolve('public/examples');
 const GAMES_PUB_DIR = path.resolve('public/games');
 
 const MIME_TYPES = {
@@ -36,37 +37,32 @@ function broadcastEvent(payload) {
   }
 }
 
-function setupHotReloadWatchers() {
-  let extrasTimer = null;
-  if (fs.existsSync(GAMES_SRC_DIR)) {
-    fs.watch(GAMES_SRC_DIR, (_event, filename) => {
-      if (!filename || !filename.toLowerCase().endsWith('.bas')) return;
-      clearTimeout(extrasTimer);
-      extrasTimer = setTimeout(() => {
-        try {
+function watchBasDir(dir, { library, rebuildManifest = false }) {
+  if (!fs.existsSync(dir)) return;
+  let timer = null;
+  fs.watch(dir, (_event, filename) => {
+    if (!filename || !filename.toLowerCase().endsWith('.bas')) return;
+    if (!rebuildManifest && Date.now() < suppressPublicWatchUntil) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      try {
+        if (rebuildManifest) {
           suppressPublicWatchUntil = Date.now() + 400;
           buildManifest({ quiet: true });
-          const id = filename.replace(/\.bas$/i, '').toLowerCase();
-          broadcastEvent({ type: 'bas-changed', id, filename });
-        } catch (err) {
-          console.error('[hot-reload] manifest rebuild failed:', err.message);
         }
-      }, 60);
-    });
-  }
-
-  let pubTimer = null;
-  if (fs.existsSync(GAMES_PUB_DIR)) {
-    fs.watch(GAMES_PUB_DIR, (_event, filename) => {
-      if (!filename || !filename.toLowerCase().endsWith('.bas')) return;
-      if (Date.now() < suppressPublicWatchUntil) return;
-      clearTimeout(pubTimer);
-      pubTimer = setTimeout(() => {
         const id = filename.replace(/\.bas$/i, '').toLowerCase();
-        broadcastEvent({ type: 'bas-changed', id, filename });
-      }, 60);
-    });
-  }
+        broadcastEvent({ type: 'bas-changed', library, id, filename });
+      } catch (err) {
+        console.error('[hot-reload] manifest rebuild failed:', err.message);
+      }
+    }, 60);
+  });
+}
+
+function setupHotReloadWatchers() {
+  watchBasDir(EXAMPLES_SRC_DIR, { library: 'examples', rebuildManifest: true });
+  watchBasDir(EXAMPLES_PUB_DIR, { library: 'examples' });
+  watchBasDir(GAMES_PUB_DIR, { library: 'classic' });
 }
 
 setupHotReloadWatchers();

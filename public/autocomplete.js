@@ -5,7 +5,7 @@ export const REPL_COMMANDS = [
   { name: 'LOAD', trailingSpace: true, description: 'Ladda inbyggt spel i minnet' },
   { name: 'RUN', trailingSpace: false, description: 'Kör programmet i minnet' },
   { name: 'LIST', trailingSpace: false, description: 'Visa programkod (LIST [från-till])' },
-  { name: 'CATALOG', trailingSpace: false, description: 'Lista alla 109 inbyggda spel' },
+  { name: 'CATALOG', trailingSpace: false, description: 'Lista klassiska spel och nya exempel' },
   { name: 'CAT', trailingSpace: false, description: 'Kortkommando för CATALOG' },
   { name: 'DIR', trailingSpace: false, description: 'Lista alla inbyggda spel' },
   { name: 'RELOAD', trailingSpace: false, description: 'Ladda om aktiv .BAS utan WASM-omladdning' },
@@ -83,10 +83,12 @@ export function getAutocompleteSuggestions(inputLine, manifest = []) {
     chosen.sort((a, b) => String(a.id).localeCompare(String(b.id)));
     return chosen.map((entry) => {
       const idUpper = String(entry.id).toUpperCase();
+      const baseDetail = entry.description || entry.filename || '';
+      const detail = entry.library === 'examples' ? `[NYA EXEMPEL] ${baseDetail}` : baseDetail;
       return {
         value: `${verb} ${quote}${idUpper}`,
         label: idUpper,
-        detail: entry.description || entry.filename || '',
+        detail,
         kind: 'file',
       };
     });

@@ -20,7 +20,10 @@
 
       <div class="toolbar-group toolbar-actions">
         <button id="btnLibrary" class="btn" type="button" title="Visa alla spel från 1975 (Ctrl+K)">
-          Spelbibliotek <span class="badge" id="gameCountBadge">109</span>
+          Spelbibliotek <span class="badge" id="gameCountBadge">108</span>
+        </button>
+        <button id="btnExamples" class="btn" type="button" title="Visa våra nya exempelprogram (Ctrl+J)">
+          Nya exempel <span class="badge" id="exampleCountBadge">1</span>
         </button>
         <button id="btnEditor" class="btn" type="button" disabled aria-disabled="true" title="Redigering kräver helskärmsläge (Alt+Enter / F11)">
           🔒 Redigerare
@@ -92,6 +95,21 @@
         <input id="librarySearch" type="search" placeholder="Sök spel, beskrivning eller dialekt..." autocomplete="off" />
       </div>
       <div id="libraryList" class="library-list"></div>
+    </aside>
+
+    <!-- Slide-over Custom Examples Library Drawer -->
+    <aside id="examplesDrawer" class="drawer drawer-left" aria-hidden="true">
+      <div class="drawer-header">
+        <div>
+          <h2>Nya exempel</h2>
+          <p class="drawer-sub">Egna BASIC-program (examples/)</p>
+        </div>
+        <button class="btn btn-icon close-drawer" data-close="examplesDrawer" type="button" aria-label="Stäng">✕</button>
+      </div>
+      <div class="drawer-search">
+        <input id="examplesSearch" type="search" placeholder="Sök nya exempel..." autocomplete="off" />
+      </div>
+      <div id="examplesList" class="library-list"></div>
     </aside>
 
     <!-- Slide-over Code Editor Drawer -->
