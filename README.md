@@ -2,6 +2,8 @@
 
 En fullständig **BASIC-tolk kompilerad till WebAssembly** (`public/basic.wasm`) med en **helskärmsklar retroterminal** (VT100/ASR-33) byggd för att köra samtliga program ur David H. Ahls klassiska *101 BASIC Computer Games* (DEC-utgåvan, mars 1975).
 
+**Live-demo (GitHub Pages):** https://joeriks.github.io/basm/
+
 ## Snabbstart
 
 ```bash
