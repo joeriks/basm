@@ -9,77 +9,71 @@
 <body>
   <div id="app" class="app-shell">
     <div id="fullscreenHoverHint" class="fullscreen-hover-zone" aria-hidden="true"></div>
-    <!-- Top toolbar (auto-collapses in fullscreen, hover top edge or Ctrl+M to reveal) -->
-    <header id="toolbar" class="toolbar">
-      <div class="toolbar-group toolbar-brand">
-        <span class="brand-badge">DEC</span>
-        <span class="brand-title">BASIC-PLUS / WASM</span>
-        <span id="statusPill" class="status-pill status-idle">READY</span>
-        <span id="gridPill" class="status-pill" title="Aktuell terminalstorlek (kolumner × synliga rader)">80×24</span>
-      </div>
 
-      <div class="toolbar-group toolbar-actions">
-        <button id="btnLibrary" class="btn" type="button" title="Visa alla spel från 1975 (Ctrl+K)">
-          Spelbibliotek <span class="badge" id="gameCountBadge">108</span>
+    <!-- Left App-Dock (1-click navigation between all apps & tools) -->
+    <nav id="appDock" class="app-dock" aria-label="Appar och lägen">
+      <div class="dock-group dock-apps">
+        <button id="btnTerminalMode" class="dock-btn active" type="button" title="BASIC-terminal (F1)">
+          <span class="dock-icon">&gt;_</span>
+          <span class="dock-label">Terminal</span>
         </button>
-        <button id="btnExamples" class="btn" type="button" title="Visa våra nya exempelprogram (Ctrl+J)">
-          Nya exempel <span class="badge" id="exampleCountBadge">4</span>
+        <button id="btnConsoleMode" class="dock-btn" type="button" title="Grafik- &amp; 2D-fysikkonsol (F4 / CONSOLE)">
+          <span class="dock-icon">🎮</span>
+          <span class="dock-label">Konsol</span>
         </button>
-        <button id="btnEditMode" class="btn btn-toggle" type="button" title="Öppna fullskärms-redigeringsläge (F2 eller EDIT)">
-          ✎ Redigera
+        <button id="btnSplitMode" class="dock-btn" type="button" title="Delad vy: terminal + kod (F3 / SPLIT)">
+          <span class="dock-icon">◫</span>
+          <span class="dock-label">Split</span>
         </button>
-        <button id="btnSplitMode" class="btn btn-toggle" type="button" title="Delad vy: körläge till vänster och redigering till höger (F3 eller SPLIT)">
-          ◫ Split
+        <button id="btnEditMode" class="dock-btn" type="button" title="BASIC-kodredigerare (F2 / EDIT)">
+          <span class="dock-icon">✎</span>
+          <span class="dock-label">Kod</span>
         </button>
-        <button id="btnConsoleMode" class="btn btn-toggle" type="button" title="Konsol-läge (split): bit-grafik till vänster och redigering till höger (F4 eller CONSOLE)">
-          ▣ Konsol 320×200
+        <button id="btnFilesMode" class="dock-btn" type="button" title="Textredigerare med filer &amp; mappar (F7 / FILES)">
+          <span class="dock-icon">📁</span>
+          <span class="dock-label">Filer</span>
         </button>
-        <button id="btnFilesMode" class="btn btn-toggle" type="button" title="Textredigerare med filer och mappar (F7 eller FILES)">
-          📁 Filer / Text
-        </button>
-        <button id="btnEditor" class="btn" type="button" title="Öppna sidoredigerare för .BAS-filer (Ctrl+E)">
-          Redigerare
-        </button>
-        <button id="btnRun" class="btn btn-accent" type="button" title="Kör inläst program (Ctrl+R)">
-          ▶ Kör
-        </button>
-        <button id="btnBreak" class="btn btn-danger" type="button" title="Avbryt program (Ctrl+C)">
-          ■ Avbryt
-        </button>
-        <button id="btnClear" class="btn" type="button" title="Rensa skärmen (Ctrl+L)">
-          Rensa
+        <div class="dock-sep" aria-hidden="true"></div>
+        <button id="btnLibrary" class="dock-btn" type="button" title="Spelbibliotek &amp; nya exempel (Ctrl+K / Ctrl+J)">
+          <span class="dock-icon">🕹️</span>
+          <span class="dock-label">Spel</span>
         </button>
       </div>
+      <div class="dock-group dock-utils">
+        <button id="btnSettings" class="dock-btn" type="button" aria-expanded="false" title="Inställningar: tema, bredd, textstorlek, CRT &amp; ljud">
+          <span class="dock-icon">⚙</span>
+          <span class="dock-label">Ställ in</span>
+        </button>
+        <button id="btnFullscreen" class="dock-btn" type="button" title="Helskärm (Alt+Enter / F11)">
+          <span class="dock-icon" id="fullscreenIcon">⛶</span>
+          <span class="dock-label" id="fullscreenLabel">Full</span>
+        </button>
+      </div>
+    </nav>
 
-      <div class="toolbar-group toolbar-prefs">
-        <label class="select-wrap" title="Välj terminalens färgtema">
-          <span>Tema</span>
-          <select id="themeSelect">
-            <option value="vt100-green">Grön VT100</option>
-            <option value="amber">Bärnsten P3</option>
-            <option value="teletype">Teletype Papper</option>
-            <option value="modern">Mörk Modern</option>
-          </select>
-        </label>
-        <label class="select-wrap" title="Antal tecken per rad (påverkar grafiska spel och radbrytning)">
-          <span>Bredd</span>
-          <select id="colsSelect">
-            <option value="72">72 kol (ASR-33)</option>
-            <option value="80" selected>80 kol (VT100)</option>
-            <option value="132">132 kol (LA36)</option>
-          </select>
-        </label>
-        <button id="btnFontDown" class="btn btn-icon" type="button" title="Mindre text">A-</button>
-        <button id="btnFontUp" class="btn btn-icon" type="button" title="Större text">A+</button>
-        <button id="btnFontAuto" class="btn btn-toggle active" type="button" title="Anpassa textstorlek automatiskt så att alla kolumner ryms utan radbrytning">Auto</button>
-        <button id="btnAutocomplete" class="btn btn-toggle" type="button" title="Aktivera eller stäng av autocomplete för kommandon och filnamn (Tab)">Autocomplete</button>
-        <button id="btnCrt" class="btn btn-toggle active" type="button" title="CRT-skannlinjer av/på">CRT</button>
-        <button id="btnSound" class="btn btn-toggle active" type="button" title="Ljudsignal (CHR$(7)) av/på">Ljud</button>
-        <button id="btnFullscreen" class="btn btn-accent" type="button" title="Helskärm (Alt+Enter / F11)">
-          ⛶ Helskärm
-        </button>
-      </div>
-    </header>
+    <div class="app-main">
+      <!-- Minimal Top Status & Run Bar -->
+      <header id="toolbar" class="toolbar">
+        <div class="toolbar-group toolbar-brand">
+          <span class="brand-badge">DEC</span>
+          <span class="brand-title">BASIC-PLUS / WASM</span>
+          <span id="activeAppPill" class="toolbar-app-pill">Terminal</span>
+          <span id="statusPill" class="status-pill status-idle">READY</span>
+          <span id="gridPill" class="status-pill" title="Aktuell terminalstorlek (kolumner × synliga rader)">80×24</span>
+        </div>
+
+        <div id="toolbarRunActions" class="toolbar-group toolbar-actions">
+          <button id="btnRun" class="btn btn-accent" type="button" title="Kör inläst program (Ctrl+R)">
+            ▶ Kör
+          </button>
+          <button id="btnBreak" class="btn btn-danger" type="button" title="Avbryt program (Ctrl+C)">
+            ■ Avbryt
+          </button>
+          <button id="btnClear" class="btn" type="button" title="Rensa skärmen (Ctrl+L)">
+            Rensa
+          </button>
+        </div>
+      </header>
 
     <!-- Main Workspace (Terminal + Optional Split/Full Code Editor) -->
     <div id="workspaceShell" class="workspace-shell">
@@ -166,6 +160,7 @@
           </label>
           <button id="btnFilesFromBasic" class="btn btn-mini" type="button" title="Spara aktuellt BASIC-program från minnet som .bas-fil i vald mapp">+ Från BASIC</button>
           <button id="btnFilesMountLocal" class="btn btn-mini" type="button" title="Öppna en riktig mapp på datorn (File System Access API)">📂 Lokal mapp</button>
+          <button id="btnFilesRefreshLocal" class="btn btn-mini hidden" type="button" title="Läs om filer och mappar från den lokala mappen på datorn">↻ Uppdatera</button>
         </div>
         <div class="files-search-wrap">
           <input id="filesSearch" type="search" placeholder="Sök filer och mappar..." autocomplete="off" />
@@ -251,35 +246,76 @@
         </div>
       </section>
     </div>
+    </div>
 
-    <!-- Slide-over Game Library Drawer -->
+    <!-- Settings Popover Menu -->
+    <div id="settingsPopover" class="settings-popover hidden" role="dialog" aria-label="Inställningar">
+      <div class="settings-header">
+        <strong>⚙ Inställningar</strong>
+        <button id="btnSettingsClose" class="btn btn-icon" type="button" aria-label="Stäng">✕</button>
+      </div>
+      <div class="settings-body">
+        <label class="settings-row" title="Välj färgtema">
+          <span>Tema</span>
+          <select id="themeSelect">
+            <option value="vt100-green">Grön VT100</option>
+            <option value="amber">Bärnsten P3</option>
+            <option value="teletype">Teletype Papper</option>
+            <option value="modern">Mörk Modern</option>
+          </select>
+        </label>
+        <label class="settings-row" title="Antal tecken per rad i terminalen (påverkar grafiska spel)">
+          <span>Terminalbredd</span>
+          <select id="colsSelect">
+            <option value="72">72 kol (ASR-33)</option>
+            <option value="80" selected>80 kol (VT100)</option>
+            <option value="132">132 kol (LA36)</option>
+          </select>
+        </label>
+        <div class="settings-row">
+          <span>Textstorlek</span>
+          <div class="settings-btn-group">
+            <button id="btnFontDown" class="btn btn-mini" type="button" title="Mindre text">A-</button>
+            <button id="btnFontUp" class="btn btn-mini" type="button" title="Större text">A+</button>
+            <button id="btnFontAuto" class="btn btn-mini btn-toggle active" type="button" title="Anpassa textstorlek automatiskt">Auto</button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <span>Effekter &amp; Hjälp</span>
+          <div class="settings-btn-group">
+            <button id="btnAutocomplete" class="btn btn-mini btn-toggle" type="button" title="Autocomplete för kommandon &amp; spel (Tab)">Tab-hjälp</button>
+            <button id="btnCrt" class="btn btn-mini btn-toggle active" type="button" title="CRT-skannlinjer av/på">CRT</button>
+            <button id="btnSound" class="btn btn-mini btn-toggle active" type="button" title="Ljudsignal (CHR$(7)) av/på">Ljud</button>
+          </div>
+        </div>
+        <div class="settings-row settings-row-sep">
+          <span>.BAS Import / Export</span>
+          <button id="btnEditor" class="btn btn-mini" type="button" title="Öppna klassisk .BAS-panel (Ctrl+E)">⇪ Öppna .BAS</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Unified Tabbed Game Library & Examples Drawer -->
     <aside id="libraryDrawer" class="drawer drawer-left" aria-hidden="true">
       <div class="drawer-header">
         <div>
-          <h2>101 BASIC Computer Games (1975)</h2>
-          <p class="drawer-sub">Digital Equipment Corp. · March 1975 (Public Domain)</p>
+          <h2>Spel &amp; Exempel</h2>
+          <p id="libraryDrawerSub" class="drawer-sub">101 BASIC Computer Games (March 1975 · Public Domain)</p>
         </div>
         <button class="btn btn-icon close-drawer" data-close="libraryDrawer" type="button" aria-label="Stäng">✕</button>
+      </div>
+      <div class="drawer-tabs" role="tablist" aria-label="Programbibliotek">
+        <button id="tabLibClassic" class="drawer-tab active" type="button" role="tab" aria-selected="true">
+          1975-klassiker <span class="badge" id="gameCountBadge">108</span>
+        </button>
+        <button id="tabLibExamples" class="drawer-tab" type="button" role="tab" aria-selected="false">
+          Nya exempel <span class="badge" id="exampleCountBadge">4</span>
+        </button>
       </div>
       <div class="drawer-search">
         <input id="librarySearch" type="search" placeholder="Sök spel, beskrivning eller dialekt..." autocomplete="off" />
       </div>
       <div id="libraryList" class="library-list"></div>
-    </aside>
-
-    <!-- Slide-over Custom Examples Library Drawer -->
-    <aside id="examplesDrawer" class="drawer drawer-left" aria-hidden="true">
-      <div class="drawer-header">
-        <div>
-          <h2>Nya exempel</h2>
-          <p class="drawer-sub">Egna BASIC-program (examples/)</p>
-        </div>
-        <button class="btn btn-icon close-drawer" data-close="examplesDrawer" type="button" aria-label="Stäng">✕</button>
-      </div>
-      <div class="drawer-search">
-        <input id="examplesSearch" type="search" placeholder="Sök nya exempel..." autocomplete="off" />
-      </div>
-      <div id="examplesList" class="library-list"></div>
     </aside>
 
     <!-- Slide-over Code Editor Drawer -->
