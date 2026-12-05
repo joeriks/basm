@@ -166,6 +166,30 @@ declare namespace __AdaptedExports {
    */
   export function getPhysActiveCount(): number;
   /**
+   * assembly/index/getPhysBodyActive
+   * @param id `i32`
+   * @returns `i32`
+   */
+  export function getPhysBodyActive(id: number): number;
+  /**
+   * assembly/index/getPhysBodyX
+   * @param id `i32`
+   * @returns `f64`
+   */
+  export function getPhysBodyX(id: number): number;
+  /**
+   * assembly/index/getPhysBodyY
+   * @param id `i32`
+   * @returns `f64`
+   */
+  export function getPhysBodyY(id: number): number;
+  /**
+   * assembly/index/getPhysBodyAngleDeg
+   * @param id `i32`
+   * @returns `f64`
+   */
+  export function getPhysBodyAngleDeg(id: number): number;
+  /**
    * assembly/index/exportProgramSource
    * @returns `i32`
    */

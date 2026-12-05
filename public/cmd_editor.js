@@ -578,6 +578,347 @@ export const COMMAND_PARAM_SCHEMAS = {
     desc: 'Väntar ett antal sekunder innan nästa sats körs.',
     params: [pNum('sec', 'Sekunder', 'Antal sekunder att vänta.', 1, 0.05, 10, 0.1, true)],
   },
+  PDRAW: {
+    title: 'PDRAW — Rita aktiva partiklar',
+    desc: 'Ritar alla levande gnistor och pixelpartiklar skapade av PARTICLE/PBURST på 320×200-skärmen.',
+    syntax: 'PDRAW',
+    example: 'PSTEP 1 : PDRAW',
+    params: [],
+  },
+  PCLEAR: {
+    title: 'PCLEAR — Rensa alla partiklar',
+    desc: 'Tar omedelbart bort alla aktiva partiklar från partikelpoolen.',
+    syntax: 'PCLEAR',
+    example: 'PCLEAR',
+    params: [],
+  },
+  CLS: {
+    title: 'CLS — Rensa textterminalen',
+    desc: 'Rensar textterminalens skärm och flyttar markören till rad 1, kolumn 1.',
+    syntax: 'CLS',
+    example: 'CLS : PRINT "KLAR!"',
+    params: [],
+  },
+  END: {
+    title: 'END — Avsluta programkörning',
+    desc: 'Stoppar programmet rent och återgår till terminalens READY-läge.',
+    syntax: 'END',
+    example: 'END',
+    params: [],
+  },
+  STOP: {
+    title: 'STOP — Pausa programkörning',
+    desc: 'Pausar programmet och skriver STOP AT LINE ... (kan återupptas med CONT).',
+    syntax: 'STOP',
+    example: 'STOP',
+    params: [],
+  },
+  RETURN: {
+    title: 'RETURN — Återvänd från subrutin',
+    desc: 'Hoppar tillbaka till satsen direkt efter det senaste GOSUB-anropet.',
+    syntax: 'RETURN',
+    example: 'GOSUB RITA : END',
+    params: [],
+  },
+  FNEND: {
+    title: 'FNEND — Avsluta flerradig DEF FN',
+    desc: 'Markerar slutet på en flerradig användarfunktion (DEC BASIC-PLUS).',
+    syntax: 'FNEND',
+    example: 'FNEND',
+    params: [],
+  },
+  RANDOMIZE: {
+    title: 'RANDOMIZE — Nytt slumpfrö',
+    desc: 'Initierar slumptalsgeneratorn (RND) med ett nytt tidsoberoende frö.',
+    syntax: 'RANDOMIZE',
+    example: 'RANDOMIZE : PRINT RND(1)',
+    params: [],
+  },
+  RESUME: {
+    title: 'RESUME — Återuppta efter fel',
+    desc: 'Återgår från en ON ERROR GOTO-rutin till satsen där felet inträffade (eller valfri rad).',
+    syntax: 'RESUME [rad]',
+    example: 'RESUME',
+    infoOnly: true,
+    params: [],
+  },
+  CONT: {
+    title: 'CONT — Fortsätt pausat program',
+    desc: 'Fortsätter körningen efter STOP eller Ctrl+C.',
+    syntax: 'CONT',
+    example: 'CONT',
+    infoOnly: true,
+    params: [],
+  },
+  NEW: {
+    title: 'NEW — Rensa program & variabler',
+    desc: 'Raderar allt laddat BASIC-program och nollställer alla variabler.',
+    syntax: 'NEW',
+    example: 'NEW',
+    infoOnly: true,
+    params: [],
+  },
+  CLEAR: {
+    title: 'CLEAR — Nollställ variabler',
+    desc: 'Nollställer alla numeriska variabler, strängar och arrayer utan att radera koden.',
+    syntax: 'CLEAR',
+    example: 'CLEAR',
+    infoOnly: true,
+    params: [],
+  },
+  RUN: {
+    title: 'RUN — Starta programmet',
+    desc: 'Nollställer variabler och kör programmet från början eller angiven rad/label.',
+    syntax: 'RUN [rad]',
+    example: 'RUN',
+    infoOnly: true,
+    params: [],
+  },
+  LIST: {
+    title: 'LIST — Lista programrader',
+    desc: 'Skriver ut programmets källkod i terminalen.',
+    syntax: 'LIST [från-till]',
+    example: 'LIST',
+    infoOnly: true,
+    params: [],
+  },
+  REM: {
+    title: 'REM — Kommentar (körs inte)',
+    desc: 'Dokumenterar koden; allt efter REM på samma rad ignoreras av tolken. Rader med REM [OFF] används för att tillfälligt stänga av ett objekt.',
+    syntax: 'REM valfri kommentar',
+    example: 'REM Huvudloop för spel',
+    infoOnly: true,
+    params: [],
+  },
+  GOTO: {
+    title: 'GOTO — Hoppa till rad eller label',
+    desc: 'Flyttar programkörningen direkt till ett radnummer eller en namngiven label (t.ex. GRAFIK:).',
+    syntax: 'GOTO mål',
+    example: 'GOTO GRAFIK',
+    infoOnly: true,
+    params: [],
+  },
+  GOSUB: {
+    title: 'GOSUB — Anropa subrutin',
+    desc: 'Hoppar till en subrutin vid radnummer eller label och fortsätter efter anropet vid RETURN.',
+    syntax: 'GOSUB mål',
+    example: 'GOSUB INIT_SCEN',
+    infoOnly: true,
+    params: [],
+  },
+  PRINT: {
+    title: 'PRINT — Skriv ut i textterminalen',
+    desc: 'Skriver text, tal eller uttryck till terminalen. Semikolon (;) packar tätt och komma (,) hoppar till nästa spalt.',
+    syntax: 'PRINT [uttryck ...]',
+    example: 'PRINT "POÄNG:"; P',
+    infoOnly: true,
+    params: [],
+  },
+  INPUT: {
+    title: 'INPUT — Läs in svar från användaren',
+    desc: 'Pausar programmet, visar valfri frågetext och lagrar inmatade värden i en eller flera variabler.',
+    syntax: 'INPUT ["fråga";] var1[, var2]',
+    example: 'INPUT "NAMN"; N$',
+    infoOnly: true,
+    params: [],
+  },
+  LINPUT: {
+    title: 'LINPUT — Läs hel textrad',
+    desc: 'Läser en hel textrad inkl. kommatecken direkt till en strängvariabel ($).',
+    syntax: 'LINPUT strVar$',
+    example: 'LINPUT A$',
+    infoOnly: true,
+    params: [],
+  },
+  LET: {
+    title: 'LET — Tilldela variabelvärde',
+    desc: 'Beräknar ett uttryck och lagrar resultatet i en variabel (nyckelordet LET är valfritt).',
+    syntax: '[LET] var = uttryck',
+    example: 'X = X + 1',
+    infoOnly: true,
+    params: [],
+  },
+  IF: {
+    title: 'IF — Villkorssats (IF ... THEN ... ELSE)',
+    desc: 'Testar ett logiskt villkor och kör THEN-grenen (sats, rad eller label) om sant, annars ELSE.',
+    syntax: 'IF villkor THEN sats|mål [ELSE sats|mål]',
+    example: 'IF X > 300 THEN GOTO GAMEOVER',
+    infoOnly: true,
+    params: [],
+  },
+  FOR: {
+    title: 'FOR — Starta räkneloop',
+    desc: 'Upprepar satserna fram till NEXT medan styrvariabeln räknar från start till slut.',
+    syntax: 'FOR I = start TO slut [STEP steg]',
+    example: 'FOR I = 1 TO 10 STEP 2',
+    infoOnly: true,
+    params: [],
+  },
+  NEXT: {
+    title: 'NEXT — Nästa steg i FOR-loop',
+    desc: 'Ökar räknaren i tillhörande FOR-loop med STEP och hoppar tillbaka om slutvärdet inte passerats.',
+    syntax: 'NEXT [var]',
+    example: 'NEXT I',
+    infoOnly: true,
+    params: [],
+  },
+  WHILE: {
+    title: 'WHILE — Villkorsstyrd loop',
+    desc: 'Upprepar satsen eller blocket så länge villkoret är sant (≠ 0).',
+    syntax: 'WHILE villkor ... NEXT',
+    example: 'WHILE K$ <> "Q"',
+    infoOnly: true,
+    params: [],
+  },
+  UNTIL: {
+    title: 'UNTIL — Loop tills villkor blir sant',
+    desc: 'Upprepar satsen eller blocket tills villkoret blir sant.',
+    syntax: 'UNTIL villkor',
+    example: 'UNTIL X >= 100',
+    infoOnly: true,
+    params: [],
+  },
+  ON: {
+    title: 'ON — Väljarhopp / felhantering',
+    desc: 'Hoppar baserat på index (1, 2, 3...) till en lista av rader/lablar, eller registrerar ON ERROR GOTO.',
+    syntax: 'ON expr GOTO|GOSUB mål1, mål2, ...',
+    example: 'ON VAL GOTO START, SPEL, SLUT',
+    infoOnly: true,
+    params: [],
+  },
+  DIM: {
+    title: 'DIM — Allokera array/matris',
+    desc: 'Skapar fältvariabler (vektorer eller 2D-matriser) för tal eller strängar.',
+    syntax: 'DIM A(n)[, B$(r, k)]',
+    example: 'DIM X(20), B$(10, 10)',
+    infoOnly: true,
+    params: [],
+  },
+  DATA: {
+    title: 'DATA — Lagra fasta värden för READ',
+    desc: 'Bäddar in konstanter (tal och strängar) i programmet som läses i ordning med READ.',
+    syntax: 'DATA v1, v2, ...',
+    example: 'DATA 10, 20, "START"',
+    infoOnly: true,
+    params: [],
+  },
+  READ: {
+    title: 'READ — Läs värden från DATA',
+    desc: 'Hämtar nästa värde från DATA-listan till angivna variabler.',
+    syntax: 'READ var1[, var2]',
+    example: 'READ X, Y, N$',
+    infoOnly: true,
+    params: [],
+  },
+  RESTORE: {
+    title: 'RESTORE — Spola om DATA-pekaren',
+    desc: 'Återställer READ-pekaren till början av programmets DATA, eller till en viss rad/label.',
+    syntax: 'RESTORE [rad|label]',
+    example: 'RESTORE DATA_PT',
+    infoOnly: true,
+    params: [],
+  },
+  DEF: {
+    title: 'DEF — Egen användarfunktion (DEF FN...)',
+    desc: 'Definierar en egen BASIC-funktion FNx(arg) på en eller flera rader (avslutas med FNEND).',
+    syntax: 'DEF FNA(X) = uttryck',
+    example: 'DEF FNR(X) = INT(RND(1) * X)',
+    infoOnly: true,
+    params: [],
+  },
+  MAT: {
+    title: 'MAT — Matrisoperationer',
+    desc: 'Utför hela vektor-/matrisberäkningar: ZER, CON, IDN, TRN, INV, DET samt MAT READ/PRINT/INPUT.',
+    syntax: 'MAT C = A + B | MAT INV | MAT PRINT',
+    example: 'MAT A = ZER(3, 3)',
+    infoOnly: true,
+    params: [],
+  },
+  CHANGE: {
+    title: 'CHANGE — Omvandla sträng ↔ ASCII-koder',
+    desc: 'Konverterar mellan sträng och numerisk vektor med ASCII-koder (DEC BASIC-PLUS).',
+    syntax: 'CHANGE S$ TO A | CHANGE A TO S$',
+    example: 'CHANGE A$ TO K',
+    infoOnly: true,
+    params: [],
+  },
+  OPEN: {
+    title: 'OPEN — Öppna virtuell filkanal',
+    desc: 'Öppnar en virtuell fil i webbläsarens filsystem (#ch) för läsning eller skrivning.',
+    syntax: 'OPEN namn$ FOR INPUT|OUTPUT AS FILE #ch',
+    example: 'OPEN "DATA" FOR OUTPUT AS FILE #1',
+    infoOnly: true,
+    params: [],
+  },
+  CLOSE: {
+    title: 'CLOSE — Stäng filkanal',
+    desc: 'Stänger en öppnad virtuell filkanal #ch.',
+    syntax: 'CLOSE #ch',
+    example: 'CLOSE #1',
+    infoOnly: true,
+    params: [],
+  },
+  GET: {
+    title: 'GET — Läs post från virtuell fil',
+    desc: 'Läser en postpostition från en öppen virtuell fil (DEC BASIC-PLUS).',
+    syntax: 'GET #ch[, RECORD n]',
+    example: 'GET #1',
+    infoOnly: true,
+    params: [],
+  },
+  PUT: {
+    title: 'PUT — Skriv post till virtuell fil',
+    desc: 'Skriver aktuell buffert till en virtuell filkanal.',
+    syntax: 'PUT #ch[, RECORD n]',
+    example: 'PUT #1',
+    infoOnly: true,
+    params: [],
+  },
+  RECORD: {
+    title: 'RECORD — Ange filpost-variabel',
+    desc: 'Binder en virtuell filkanal till en postvariabel (DEC-kompatibel filhantering).',
+    syntax: 'RECORD #ch, var',
+    example: 'RECORD #1, R$',
+    infoOnly: true,
+    params: [],
+  },
+  CHAIN: {
+    title: 'CHAIN — Ladda och kör nästa program',
+    desc: 'Laddar ett annat BASIC-program ur katalogen och startar körning direkt.',
+    syntax: 'CHAIN "NAMN"',
+    example: 'CHAIN "DEL2"',
+    infoOnly: true,
+    params: [],
+  },
+  OPTION: {
+    title: 'OPTION — Dialekt- och indexinställning',
+    desc: 'Ställer in t.ex. OPTION BASE 0/1 för arrayindexering.',
+    syntax: 'OPTION BASE 0|1',
+    example: 'OPTION BASE 1',
+    infoOnly: true,
+    params: [],
+  },
+  WIDTH: {
+    title: 'WIDTH — Sätt terminalens kolumnbredd',
+    desc: 'Ändrar antal tecken per rad i textterminalen (40–132 kolumner).',
+    syntax: 'WIDTH kolumner',
+    example: 'WIDTH 80',
+    infoOnly: true,
+    params: [],
+  },
+  MARGIN: {
+    title: 'MARGIN — Sätt terminalens kolumnbredd',
+    desc: 'Alias för WIDTH: anger antal kolumner innan automatisk radbrytning.',
+    syntax: 'MARGIN kolumner',
+    example: 'MARGIN 72',
+    infoOnly: true,
+    params: [],
+  },
+};
+
+COMMAND_PARAM_SCHEMAS.REMARK = {
+  ...COMMAND_PARAM_SCHEMAS.REM,
+  title: 'REMARK — Kommentar (körs inte)',
 };
 
 COMMAND_PARAM_SCHEMAS.BOX = {
@@ -686,18 +1027,66 @@ export function parseCommandAtColumn(lineText, colIdx = null) {
   const isSingleStmt = nonEmptyStmts.length <= 1;
 
   for (const st of stmts) {
-    const leadMatch = st.text.match(/^(\s*)([A-Za-z][A-Za-z0-9]*)([\s\S]*)$/);
+    const leadMatch = st.text.match(/^(\s*)([A-Za-z][A-Za-z0-9_]*)([\s\S]*)$/);
     if (!leadMatch) continue;
     const cmd = leadMatch[2].toUpperCase();
-    if (cmd === 'REM') break;
     const rest = leadMatch[3];
+    const cmdStart = st.start + leadMatch[1].length;
+    const cmdEnd = cmdStart + cmd.length;
+
+    if (cmd === 'REM' || cmd === 'REMARK') {
+      if (colIdx === null || (colIdx >= cmdStart && colIdx <= cmdEnd)) {
+        return {
+          cmd,
+          schema: COMMAND_PARAM_SCHEMAS[cmd],
+          lineNum,
+          enabled,
+          isSingleStmt,
+          stmtStart: cmdStart,
+          stmtEnd: cmdEnd,
+          rawArgs: [],
+          values: {},
+          exprKeys: new Set(),
+        };
+      }
+      break;
+    }
+
     if (rest.trimStart().startsWith('=')) continue;
 
     const schema = COMMAND_PARAM_SCHEMAS[cmd];
-    if (!schema) continue;
+    if (!schema) {
+      // Check named label (`GRAFIK:` or `DATA_PT:`)
+      const isLabelColon = st.end < s.length && s[st.end] === ':' && rest.trim().length === 0;
+      if (isLabelColon) {
+        const labelEnd = Math.min(s.length, cmdEnd + 1);
+        const labelHit = colIdx === null ? isSingleStmt : colIdx >= cmdStart && colIdx <= labelEnd;
+        if (labelHit) {
+          return {
+            cmd: `${cmd}:`,
+            isLabel: true,
+            schema: {
+              title: `${cmd}: — Namngiven label (hoppmål)`,
+              desc: `Markerar en plats i koden som kan nås med GOTO ${cmd}, GOSUB ${cmd}, IF ... THEN ${cmd}, ON ... GOTO eller RESTORE ${cmd}.`,
+              syntax: `${cmd}:`,
+              example: `GOTO ${cmd}`,
+              infoOnly: true,
+              params: [],
+            },
+            lineNum,
+            enabled,
+            isSingleStmt,
+            stmtStart: cmdStart,
+            stmtEnd: labelEnd,
+            rawArgs: [],
+            values: {},
+            exprKeys: new Set(),
+          };
+        }
+      }
+      continue;
+    }
 
-    const cmdStart = st.start + leadMatch[1].length;
-    const cmdEnd = cmdStart + cmd.length;
     let hitEnd = cmdEnd;
     if (PHYS_ID_COMMANDS.has(cmd)) {
       const idMatch = rest.match(/^(\s+\d+)/);

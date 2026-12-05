@@ -1988,3 +1988,112 @@ test('scene_sync & cmd_editor PHYSMODE helpers parse, insert, and update collisi
   const uMode = updateCommandInCode('PHYSMODE 1, 0, 0.8', 0, pMode, { ...pMode.values, mode: 2 });
   assert.equal(uMode.lineText, 'PHYSMODE 2, 0, 0.8');
 });
+
+test('cmd_editor parses zero-parameter instructions, classic BASIC keywords, comments, and named labels', () => {
+  // Zero-parameter commands
+  for (const cmd of ['PDRAW', 'PCLEAR', 'CLS', 'END', 'RETURN', 'STOP', 'RANDOMIZE']) {
+    const p = parseCommandAtColumn(cmd, 1);
+    assert.ok(p, `Expected ${cmd} to be clickable`);
+    assert.equal(p.cmd, cmd);
+    assert.equal(p.schema.params.length, 0);
+    assert.ok(p.schema.desc.length > 5);
+  }
+
+  // Can toggle single-line zero-param command OFF
+  const pDraw = parseCommandAtColumn('10 PDRAW', 4);
+  const uDrawOff = updateCommandInCode('10 PDRAW', 0, pDraw, {}, { enabled: false });
+  assert.equal(uDrawOff.lineText, '10 REM [OFF] PDRAW');
+
+  // Classic info-only statements
+  const pGoto = parseCommandAtColumn('GOTO GRAFIK', 1);
+  assert.ok(pGoto && pGoto.cmd === 'GOTO' && pGoto.schema.infoOnly === true);
+
+  const pPrint = parseCommandAtColumn('10 PRINT "PHYSBALL 7"', 5);
+  assert.ok(pPrint && pPrint.cmd === 'PRINT' && pPrint.schema.infoOnly === true);
+  // Clicking inside the string argument must NOT match PRINT or PHYSBALL
+  assert.equal(parseCommandAtColumn('10 PRINT "PHYSBALL 7"', 14), null);
+
+  // REM keyword clickable on REM itself, ignored inside comment text
+  const pRem = parseCommandAtColumn('REM Kommentar om PHYSBALL', 1);
+  assert.ok(pRem && pRem.cmd === 'REM' && pRem.schema.infoOnly === true);
+  assert.equal(parseCommandAtColumn('REM Kommentar om PHYSBALL', 19), null);
+
+  // Standalone named labels (including underscores)
+  const pLabel = parseCommandAtColumn('DATA_PT:', 2);
+  assert.ok(pLabel && pLabel.isLabel === true && pLabel.cmd === 'DATA_PT:' && pLabel.schema.infoOnly === true);
+
+  // Label followed by command on same line disambiguates by column
+  const mixed = 'GRAFIK: CIRCLE 160, 100, 12, 10';
+  const hitLabel = parseCommandAtColumn(mixed, 2);
+  const hitCircle = parseCommandAtColumn(mixed, 9);
+  assert.ok(hitLabel && hitLabel.isLabel === true && hitLabel.cmd === 'GRAFIK:');
+  assert.ok(hitCircle && !hitCircle.isLabel && hitCircle.cmd === 'CIRCLE');
+});
+
+test('WASM live physics transform exports (getPhysBodyActive/X/Y/AngleDeg) reflect simulated body state', async () => {
+  const vm = await WasmBasicHarness.create();
+  const res = vm.runProgram([
+    'PHYSINIT 0, 420',
+    'PHYSBOUNDS 0, 0, 320, 196, 0.5',
+    'PHYSBALL 0, 80, 40, 8, 1, 10',
+    'PHYSMOVE 0, 0, 120',
+    'PHYSBOX 1, 220, 60, 40, 10, 0, 4, 0.5, 0.3, 15',
+    'PHYSSPIN 1, 180',
+    'FOR F = 1 TO 15',
+    '  PHYSSTEP 0.033, 4',
+    'NEXT F',
+    'END',
+  ].join('\n'));
+  assert.equal(res.status, STATUS.HALTED);
+
+  assert.equal(vm.exports.getPhysBodyActive(0), 1);
+  assert.equal(vm.exports.getPhysBodyActive(1), 1);
+  assert.equal(vm.exports.getPhysBodyActive(63), 0);
+
+  const liveX0 = vm.exports.getPhysBodyX(0);
+  const liveY0 = vm.exports.getPhysBodyY(0);
+  const liveAng1 = vm.exports.getPhysBodyAngleDeg(1);
+  assert.ok(liveX0 > 110, `Expected ball #0 live X to advance far from spawn 80, got ${liveX0}`);
+  assert.ok(liveY0 > 75, `Expected ball #0 live Y to fall below spawn 40, got ${liveY0}`);
+  assert.ok(liveAng1 > 90, `Expected spinning box #1 live angle to exceed start 15 deg, got ${liveAng1}`);
+});
+
+test('WASM 2D physics anti-tunneling & anti-crush: fast thin box stops at thin wall and moving static wall rebounds off pinned plank', async () => {
+  const vm = await WasmBasicHarness.create();
+
+  // Part A: Fast thin dynamic box (w=10) launched at 320 px/s toward a thin static wall (w=10 at x=160)
+  const fastRes = vm.runProgram([
+    'PHYSINIT 0, 0',
+    'PHYSBOUNDS 0, 0, 320, 200, 0.5',
+    'PHYSBOX 0, 160, 100, 10, 80, 0, 4, 0.5, 0.2',
+    'PHYSBOX 1, 80, 100, 10, 20, 1, 10, 0.6, 0.2',
+    'PHYSMOVE 1, 0, 320',
+    'FOR F = 1 TO 30',
+    '  PHYSSTEP 0.033, 4',
+    'NEXT F',
+    'PRINT INT(PHYSX(1)); PHYSHIT(0, 1)',
+    'END',
+  ].join('\n'));
+  assert.equal(fastRes.status, STATUS.HALTED);
+  const [fastX, fastHit] = fastRes.output.trim().split(/\s+/).map(Number);
+  assert.ok(fastX < 160, `Expected fast thin box to stop/bounce left of thin wall (x=160), got x=${fastX}`);
+  assert.ok(fastHit === -1 || fastX < 155);
+
+  // Part B: Moving static wall (mass=0) pressing a dynamic thin plank against the left screen bound
+  const crushRes = vm.runProgram([
+    'PHYSINIT 0, 0',
+    'PHYSBOUNDS 0, 14, 320, 196, 0.5',
+    'PHYSBOX 2, 24, 150, 10, 80, 0.5, 6, 0.45, 0.3',
+    'PHYSBOX 3, 150, 150, 120, 10, 0, 4, 0.4, 0.4',
+    'PHYSMOVE 3, 180, 120',
+    'FOR F = 1 TO 40',
+    '  PHYSSTEP 0.033, 4',
+    'NEXT F',
+    'PRINT INT(PHYSX(2)); INT(PHYSX(3)); INT(PHYSVX(3))',
+    'END',
+  ].join('\n'));
+  assert.equal(crushRes.status, STATUS.HALTED);
+  const [plankX, wallX, wallVx] = crushRes.output.trim().split(/\s+/).map(Number);
+  assert.ok(plankX < wallX, `Expected pinned plank #2 (${plankX}) not to slice through moving wall #3 (${wallX})`);
+  assert.ok(wallVx > 0, `Expected moving static wall #3 to reverse direction when crushing plank against left wall, got vx=${wallVx}`);
+});

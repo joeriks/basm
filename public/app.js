@@ -251,6 +251,7 @@ class BasicTerminalApp {
     this.btnInspModal = document.getElementById('btnInspModal');
     this.btnInspDelete = document.getElementById('btnInspDelete');
     this.objEditorModalEl = document.getElementById('objEditorModal');
+    this.objModalTopControlsEl = document.getElementById('objModalTopControls');
     this.objModalTitleEl = document.getElementById('objModalTitle');
     this.objModalSubEl = document.getElementById('objModalSub');
     this.btnObjModalClose = document.getElementById('btnObjModalClose');
@@ -358,9 +359,40 @@ class BasicTerminalApp {
     }
   }
 
+  getLivePhysicsObjects() {
+    if (!this.termEditor) return [];
+    const objects = parsePhysicsObjectsFromCode(this.termEditor.getText());
+    if (
+      !this.wasm ||
+      typeof this.wasm.getPhysBodyActive !== 'function' ||
+      typeof this.wasm.getPhysBodyX !== 'function' ||
+      typeof this.wasm.getPhysBodyY !== 'function'
+    ) {
+      return objects;
+    }
+    const getAng =
+      typeof this.wasm.getPhysBodyAngleDeg === 'function'
+        ? (id) => normalizeAngleDeg(this.wasm.getPhysBodyAngleDeg(id))
+        : null;
+    return objects.map((obj) => {
+      if (!obj.enabled || this.wasm.getPhysBodyActive(obj.id) !== 1) {
+        return obj;
+      }
+      const lx = this.wasm.getPhysBodyX(obj.id);
+      const ly = this.wasm.getPhysBodyY(obj.id);
+      if (!Number.isFinite(lx) || !Number.isFinite(ly)) return obj;
+      return {
+        ...obj,
+        x: Math.round(lx * 10) / 10,
+        y: Math.round(ly * 10) / 10,
+        angle: getAng ? getAng(obj.id) : obj.angle,
+      };
+    });
+  }
+
   getSelectedPhysicsObject() {
     if (!this.termEditor || this.selectedObjLineIndex < 0) return null;
-    const objects = parsePhysicsObjectsFromCode(this.termEditor.getText());
+    const objects = this.getLivePhysicsObjects();
     const found = objects.find((o) => o.lineIndex === this.selectedObjLineIndex) || null;
     if (!found) {
       this.selectedObjLineIndex = -1;
@@ -602,6 +634,10 @@ class BasicTerminalApp {
   updateObjectModalPreview() {
     const state = this._objModalState;
     if (!state || !this.objModalCodePreviewEl || !this.termEditor) return;
+    if (state.schema && state.schema.infoOnly) {
+      this.objModalCodePreviewEl.textContent = this.termEditor.lines[state.lineIndex] || '';
+      return;
+    }
     const res = updateCommandInCode(
       this.termEditor.getText(),
       state.lineIndex,
@@ -620,7 +656,8 @@ class BasicTerminalApp {
     const rowLabel = state.lineNum !== null ? `rad ${state.lineNum}` : `rad #${state.lineIndex + 1}`;
     const hasId = state.schema.params.some((p) => p.key === 'id') && state.values.id !== undefined;
     const idTxt = hasId ? ` ${state.values.id}` : '';
-    return `Redigera ${state.cmd}${idTxt} (${rowLabel})`;
+    const verb = state.schema && state.schema.infoOnly ? 'Info' : 'Redigera';
+    return `${verb}: ${state.cmd}${idTxt} (${rowLabel})`;
   }
 
   renderObjectEditorModalFields() {
@@ -628,12 +665,17 @@ class BasicTerminalApp {
     if (!state || !this.objModalFieldsEl) return;
     const { cmd, schema, values, exprKeys } = state;
     const isPhysObj = cmd === 'PHYSBALL' || cmd === 'PHYSBOX';
+    const isInfoOnly = Boolean(schema.infoOnly);
 
     if (this.objModalTitleEl) {
       this.objModalTitleEl.textContent = this._formatModalTitle(state);
     }
     if (this.objModalSubEl) {
       this.objModalSubEl.textContent = `${schema.title} — ${schema.desc}`;
+    }
+    if (this.objModalTopControlsEl) {
+      const showEnable = state.isSingleStmt && !isInfoOnly;
+      this.objModalTopControlsEl.classList.toggle('hidden', !isPhysObj && !showEnable);
     }
     if (this.btnObjModalBall) {
       const kindWrap = this.btnObjModalBall.parentElement;
@@ -645,15 +687,61 @@ class BasicTerminalApp {
     }
     if (this.objModalEnabledInput) {
       const enableWrap = this.objModalEnabledInput.parentElement;
-      if (enableWrap) enableWrap.classList.toggle('hidden', !state.isSingleStmt);
+      if (enableWrap) enableWrap.classList.toggle('hidden', !state.isSingleStmt || isInfoOnly);
       this.objModalEnabledInput.checked = Boolean(state.enabled);
+    }
+    if (this.btnObjModalSave) {
+      this.btnObjModalSave.classList.toggle('hidden', isInfoOnly);
     }
     if (this.btnObjModalDelete) {
       this.btnObjModalDelete.classList.toggle('hidden', !isPhysObj);
     }
+    if (this.objModalCodePreviewEl) {
+      this.objModalCodePreviewEl.classList.toggle(
+        'hidden',
+        isInfoOnly && Boolean(state.parsed && state.parsed.isLabel)
+      );
+    }
 
     this.objModalFieldsEl.innerHTML = '';
     const frag = document.createDocumentFragment();
+
+    if (schema.params.length === 0 || isInfoOnly) {
+      const infoBox = document.createElement('div');
+      infoBox.className = 'obj-modal-info';
+      const descP = document.createElement('p');
+      descP.textContent = schema.desc || '';
+      infoBox.appendChild(descP);
+
+      if (schema.syntax) {
+        const syn = document.createElement('div');
+        syn.className = 'obj-info-syntax';
+        const lbl = document.createElement('span');
+        lbl.textContent = 'Syntax';
+        const codeEl = document.createElement('code');
+        codeEl.textContent = schema.syntax;
+        syn.appendChild(lbl);
+        syn.appendChild(codeEl);
+        infoBox.appendChild(syn);
+      }
+      if (schema.example) {
+        const ex = document.createElement('div');
+        ex.className = 'obj-info-example';
+        const lbl = document.createElement('span');
+        lbl.textContent = 'Exempel';
+        const codeEl = document.createElement('code');
+        codeEl.textContent = schema.example;
+        ex.appendChild(lbl);
+        ex.appendChild(codeEl);
+        infoBox.appendChild(ex);
+      }
+      if (!isInfoOnly && schema.params.length === 0) {
+        const note = document.createElement('p');
+        note.textContent = 'Denna instruktion tar inga parametrar (du kan fortfarande tända/släcka raden ovan).';
+        infoBox.appendChild(note);
+      }
+      frag.appendChild(infoBox);
+    }
 
     for (const field of schema.params) {
       const row = document.createElement('div');
@@ -1212,6 +1300,13 @@ class BasicTerminalApp {
     const src = new Uint8ClampedArray(this.memory.buffer, ptr, w * h * 4);
     this.gfxImageData.data.set(src);
     this.gfxCtx.putImageData(this.gfxImageData, 0, 0);
+    if (this.consoleDrawTool === 'select' && this.selectedObjLineIndex >= 0 && !this._editGizmoDrag) {
+      const liveSel = this.getSelectedPhysicsObject();
+      if (liveSel) {
+        this.drawSelectionGizmo(liveSel);
+        this.updateInspectorUI(liveSel);
+      }
+    }
   }
 
   applySavedPrefs() {
@@ -3052,6 +3147,15 @@ class BasicTerminalApp {
     // In-terminal code editor keyboard & mouse navigation + multi-line selection & clipboard
     if (this.terminalEditorEl) {
       this.terminalEditorEl.addEventListener('keydown', (e) => {
+        const tTag = e.target && e.target.tagName;
+        if (
+          tTag === 'INPUT' ||
+          tTag === 'SELECT' ||
+          tTag === 'TEXTAREA' ||
+          (this.objEditorModalEl && this.objEditorModalEl.contains(e.target))
+        ) {
+          return;
+        }
         if (
           e.key === 'F2' ||
           e.key === 'F3' ||
@@ -3223,9 +3327,21 @@ class BasicTerminalApp {
     if (this.gfxCanvas) {
       this.gfxCanvas.addEventListener('mousedown', (e) => {
         if (this.consoleStageEl) this.consoleStageEl.focus();
-        if (this.consoleDrawTool === 'play' || e.button !== 0) return;
-        e.preventDefault();
+        if (e.button !== 0) return;
         const pt = this.canvasPointFromMouseEvent(e);
+
+        if (this.consoleDrawTool === 'play') {
+          const hit = hitTestPhysicsObjects(this.getLivePhysicsObjects(), pt.x, pt.y);
+          if (hit) {
+            e.preventDefault();
+            this.selectedObjLineIndex = hit.lineIndex;
+            this.selectPhysicsObject(hit.lineIndex, { focusEditor: false });
+            this.openObjectEditorModal(hit.lineIndex);
+          }
+          return;
+        }
+
+        e.preventDefault();
 
         if (this.consoleDrawTool === 'select') {
           const curSel = this.getSelectedPhysicsObject();
@@ -3235,6 +3351,9 @@ class BasicTerminalApp {
               this._editGizmoDrag = {
                 mode: 'rotate',
                 lineIndex: curSel.lineIndex,
+                startX: pt.x,
+                startY: pt.y,
+                moved: true,
                 draft: { ...curSel },
               };
               this.drawSelectionGizmo(this._editGizmoDrag.draft);
@@ -3244,6 +3363,9 @@ class BasicTerminalApp {
               this._editGizmoDrag = {
                 mode: 'resize',
                 lineIndex: curSel.lineIndex,
+                startX: pt.x,
+                startY: pt.y,
+                moved: true,
                 draft: { ...curSel },
               };
               this.drawSelectionGizmo(this._editGizmoDrag.draft);
@@ -3251,7 +3373,7 @@ class BasicTerminalApp {
             }
           }
 
-          const objects = parsePhysicsObjectsFromCode(this.termEditor.getText());
+          const objects = this.getLivePhysicsObjects();
           const hit = hitTestPhysicsObjects(objects, pt.x, pt.y);
           if (hit) {
             this.selectedObjLineIndex = hit.lineIndex;
@@ -3259,6 +3381,9 @@ class BasicTerminalApp {
             this._editGizmoDrag = {
               mode: 'move',
               lineIndex: hit.lineIndex,
+              startX: pt.x,
+              startY: pt.y,
+              moved: false,
               offsetX: pt.x - hit.x,
               offsetY: pt.y - hit.y,
               draft: { ...hit },
@@ -3282,6 +3407,10 @@ class BasicTerminalApp {
         if (this._editGizmoDrag) {
           const pt = this.canvasPointFromMouseEvent(e);
           const drag = this._editGizmoDrag;
+          if (!drag.moved && (drag.mode !== 'move' || Math.hypot(pt.x - drag.startX, pt.y - drag.startY) >= 2)) {
+            drag.moved = true;
+          }
+          if (!drag.moved) return;
           const d = drag.draft;
           if (drag.mode === 'move') {
             d.x = Math.max(0, Math.min(319, Math.round(pt.x - drag.offsetX)));
@@ -3321,8 +3450,12 @@ class BasicTerminalApp {
         if (this._editGizmoDrag) {
           const drag = this._editGizmoDrag;
           this._editGizmoDrag = null;
-          const d = drag.draft;
           this.selectedObjLineIndex = drag.lineIndex;
+          if (!drag.moved) {
+            this.openObjectEditorModal(drag.lineIndex);
+            return;
+          }
+          const d = drag.draft;
           const patch =
             d.kind === 'ball'
               ? { x: d.x, y: d.y, r: d.r, angle: d.angle }
@@ -3397,10 +3530,9 @@ class BasicTerminalApp {
         });
       });
       this.gfxCanvas.addEventListener('dblclick', (e) => {
-        if (this.consoleDrawTool !== 'select') return;
+        if (this.consoleDrawTool !== 'select' && this.consoleDrawTool !== 'play') return;
         const pt = this.canvasPointFromMouseEvent(e);
-        const objects = parsePhysicsObjectsFromCode(this.termEditor.getText());
-        const hit = hitTestPhysicsObjects(objects, pt.x, pt.y);
+        const hit = hitTestPhysicsObjects(this.getLivePhysicsObjects(), pt.x, pt.y);
         if (hit) {
           this.openObjectEditorModal(hit.lineIndex);
         }
@@ -3828,11 +3960,6 @@ class BasicTerminalApp {
     }
     if (this.btnObjModalCancel) {
       this.btnObjModalCancel.addEventListener('click', () => this.closeObjectEditorModal());
-    }
-    if (this.objEditorModalEl) {
-      this.objEditorModalEl.addEventListener('mousedown', (e) => {
-        if (e.target === this.objEditorModalEl) this.closeObjectEditorModal();
-      });
     }
     if (this.btnObjModalBall) {
       this.btnObjModalBall.addEventListener('click', () => {

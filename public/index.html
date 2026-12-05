@@ -181,7 +181,39 @@
             <button id="btnTermEditClose" class="btn" type="button" title="Avsluta redigeringsläge (Esc)">Stäng</button>
           </div>
         </div>
-        <div id="termEditorViewport" class="term-editor-viewport"></div>
+        <div class="term-editor-body">
+          <div id="termEditorViewport" class="term-editor-viewport"></div>
+          <!-- Docked Side Card for BASIC Instruction & 2D Object Parameters -->
+          <aside id="objEditorModal" class="obj-sidecard hidden" role="region" aria-label="Instruktions- och objektredigering" aria-labelledby="objModalTitle">
+            <div class="obj-modal">
+              <div class="obj-modal-header">
+                <div>
+                  <h2 id="objModalTitle">Redigera instruktion</h2>
+                  <p id="objModalSub" class="drawer-sub">Ändringar uppdaterar BASIC-koden direkt</p>
+                </div>
+                <button id="btnObjModalClose" class="btn btn-icon" type="button" aria-label="Stäng">✕</button>
+              </div>
+              <div id="objModalTopControls" class="obj-modal-topcontrols">
+                <div class="obj-modal-kind">
+                  <button id="btnObjModalBall" class="btn btn-mini btn-toggle" type="button">● Boll (PHYSBALL)</button>
+                  <button id="btnObjModalBox" class="btn btn-mini btn-toggle" type="button">■ Låda (PHYSBOX)</button>
+                </div>
+                <label class="obj-modal-enable">
+                  <input id="objModalEnabled" type="checkbox" checked />
+                  <span>Aktiv / Synlig i scenen</span>
+                </label>
+              </div>
+              <div id="objModalFields" class="obj-modal-fields"></div>
+              <div id="objModalActivities" class="obj-modal-activities hidden"></div>
+              <pre id="objModalCodePreview" class="obj-modal-preview"></pre>
+              <div class="obj-modal-footer">
+                <button id="btnObjModalSave" class="btn btn-accent" type="button">▶ Spara &amp; Kör</button>
+                <button id="btnObjModalDelete" class="btn btn-danger" type="button">🗑 Ta bort objekt</button>
+                <button id="btnObjModalCancel" class="btn" type="button">Stäng</button>
+              </div>
+            </div>
+          </aside>
+        </div>
         <div class="term-editor-status">
           <span id="termEditorPos">Rad 1/1 · Kol 1</span>
           <span id="termEditorMsg" class="term-editor-msg"></span>
@@ -243,37 +275,6 @@
     </aside>
 
     <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
-
-    <!-- 2D Physics Object Parameter Editor Modal -->
-    <div id="objEditorModal" class="obj-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="objModalTitle">
-      <div class="obj-modal">
-        <div class="obj-modal-header">
-          <div>
-            <h2 id="objModalTitle">Redigera objekt</h2>
-            <p id="objModalSub" class="drawer-sub">Ändringar uppdaterar BASIC-koden direkt</p>
-          </div>
-          <button id="btnObjModalClose" class="btn btn-icon" type="button" aria-label="Stäng">✕</button>
-        </div>
-        <div class="obj-modal-topcontrols">
-          <div class="obj-modal-kind">
-            <button id="btnObjModalBall" class="btn btn-mini btn-toggle" type="button">● Boll (PHYSBALL)</button>
-            <button id="btnObjModalBox" class="btn btn-mini btn-toggle" type="button">■ Låda (PHYSBOX)</button>
-          </div>
-          <label class="obj-modal-enable">
-            <input id="objModalEnabled" type="checkbox" checked />
-            <span>Aktiv / Synlig i scenen</span>
-          </label>
-        </div>
-        <div id="objModalFields" class="obj-modal-fields"></div>
-        <div id="objModalActivities" class="obj-modal-activities hidden"></div>
-        <pre id="objModalCodePreview" class="obj-modal-preview"></pre>
-        <div class="obj-modal-footer">
-          <button id="btnObjModalSave" class="btn btn-accent" type="button">▶ Spara &amp; Kör</button>
-          <button id="btnObjModalDelete" class="btn btn-danger" type="button">🗑 Ta bort objekt</button>
-          <button id="btnObjModalCancel" class="btn" type="button">Avbryt</button>
-        </div>
-      </div>
-    </div>
   </div>
   <script type="module" src="./app.js"></script>
 </body>

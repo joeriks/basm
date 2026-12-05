@@ -183,6 +183,22 @@ export function getPhysActiveCount(): i32 {
   return vm.phys.getActiveCount();
 }
 
+export function getPhysBodyActive(id: i32): i32 {
+  return vm.phys.isBodyEnabled(id);
+}
+
+export function getPhysBodyX(id: i32): f64 {
+  return vm.phys.getX(id);
+}
+
+export function getPhysBodyY(id: i32): f64 {
+  return vm.phys.getY(id);
+}
+
+export function getPhysBodyAngleDeg(id: i32): f64 {
+  return vm.phys.getAngleDeg(id);
+}
+
 export function exportProgramSource(): i32 {
   outByteLen = 0;
   const src = vm.exportProgramSource();

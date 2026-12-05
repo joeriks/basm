@@ -665,8 +665,8 @@ export class Physics2D {
     const rBx = cpX - this.x[j];
     const rBy = cpY - this.y[j];
 
-    const slop: f64 = 0.05;
-    const percent: f64 = 0.75;
+    const slop: f64 = 0.02;
+    const percent: f64 = 0.92;
     const corrMag = pen > slop ? ((pen - slop) / invSum) * percent : 0.0;
     if (corrMag > 0.0) {
       const cx = corrMag * nx;
@@ -678,6 +678,44 @@ export class Physics2D {
       if (this.isStatic[j] == 0) {
         this.x[j] += cx * invB;
         this.y[j] += cy * invB;
+      }
+    }
+
+    // Kinematic crush-rebound guard: if a motorized static wall (mass=0) pins a dynamic body
+    // against bounds or another wall and keeps compressing it (>2.2 px), back off & reverse
+    if (this.isStatic[i] != 0 && this.actMoveMode[i] != 0 && this.isStatic[j] == 0 && pen > 2.2) {
+      const pushVel = this.vx[i] * nx + this.vy[i] * ny;
+      if (pushVel > 5.0) {
+        this.x[i] -= nx * pen * 0.5;
+        this.y[i] -= ny * pen * 0.5;
+        this.actSign[i] = -this.actSign[i];
+        this.vx[i] = this.actDirX[i] * this.actSpeed[i] * this.actSign[i];
+        this.vy[i] = this.actDirY[i] * this.actSpeed[i] * this.actSign[i];
+        if (this.actMoveMode[i] == 2) {
+          let ph =
+            (this.x[i] - this.actOriginX[i]) * this.actDirX[i] +
+            (this.y[i] - this.actOriginY[i]) * this.actDirY[i];
+          if (ph < 0.0) ph = 0.0;
+          if (ph > this.actDist[i]) ph = this.actDist[i];
+          this.actPhase[i] = ph;
+        }
+      }
+    } else if (this.isStatic[j] != 0 && this.actMoveMode[j] != 0 && this.isStatic[i] == 0 && pen > 2.2) {
+      const pushVel = -(this.vx[j] * nx + this.vy[j] * ny);
+      if (pushVel > 5.0) {
+        this.x[j] += nx * pen * 0.5;
+        this.y[j] += ny * pen * 0.5;
+        this.actSign[j] = -this.actSign[j];
+        this.vx[j] = this.actDirX[j] * this.actSpeed[j] * this.actSign[j];
+        this.vy[j] = this.actDirY[j] * this.actSpeed[j] * this.actSign[j];
+        if (this.actMoveMode[j] == 2) {
+          let ph =
+            (this.x[j] - this.actOriginX[j]) * this.actDirX[j] +
+            (this.y[j] - this.actOriginY[j]) * this.actDirY[j];
+          if (ph < 0.0) ph = 0.0;
+          if (ph > this.actDist[j]) ph = this.actDist[j];
+          this.actPhase[j] = ph;
+        }
       }
     }
 
@@ -1118,7 +1156,18 @@ export class Physics2D {
 
   step(dt: f64 = 0.033, substeps: i32 = 4, gfx: GfxBuffer | null = null): void {
     const clampedDt = dt < 0.001 ? 0.001 : (dt > 0.1 ? 0.1 : dt);
-    const steps = substeps < 1 ? 1 : (substeps > 16 ? 16 : substeps);
+    let steps = substeps < 1 ? 1 : (substeps > 16 ? 16 : substeps);
+    let maxDisp: f64 = 0.0;
+    for (let i = 0; i < PHYS_MAX_BODIES; i++) {
+      if (this.active[i] == 0 || this.enabled[i] == 0) continue;
+      const spd = Math.sqrt(this.vx[i] * this.vx[i] + this.vy[i] * this.vy[i]);
+      const disp = spd * clampedDt + Math.abs(this.omega[i]) * this.r[i] * clampedDt;
+      if (disp > maxDisp) maxDisp = disp;
+    }
+    const needed = <i32>Math.ceil(maxDisp / 2.0);
+    if (needed > steps) {
+      steps = needed > 16 ? 16 : needed;
+    }
     const sdt = clampedDt / <f64>steps;
 
     for (let i = 0; i < PHYS_MAX_BODIES; i++) {
@@ -1256,28 +1305,34 @@ export class Physics2D {
         }
       }
 
-      // 3) Pairwise rigid-body contacts (Geometry & Hybrid modes)
-      if (this.collisionMode != PHYS_MODE_PIXELS) {
-        for (let i = 0; i < PHYS_MAX_BODIES; i++) {
-          if (this.active[i] == 0 || this.enabled[i] == 0) continue;
-          for (let j = i + 1; j < PHYS_MAX_BODIES; j++) {
-            if (this.active[j] == 0 || this.enabled[j] == 0) continue;
-            if (this.isStatic[i] != 0 && this.isStatic[j] != 0) continue;
-            this.resolvePair(i, j);
+      // 3-4) 2-pass constraint solver per substep (prevents sandwich/pinning tunneling)
+      for (let iter = 0; iter < 2; iter++) {
+        // 3) Pairwise rigid-body contacts (Geometry & Hybrid modes)
+        if (this.collisionMode != PHYS_MODE_PIXELS) {
+          for (let i = 0; i < PHYS_MAX_BODIES; i++) {
+            if (this.active[i] == 0 || this.enabled[i] == 0) continue;
+            for (let j = i + 1; j < PHYS_MAX_BODIES; j++) {
+              if (this.active[j] == 0 || this.enabled[j] == 0) continue;
+              if (this.isStatic[i] != 0 && this.isStatic[j] != 0) continue;
+              this.resolvePair(i, j);
+            }
           }
         }
-      }
 
-      // 3b) Pixel-buffer terrain collisions (Pixels & Hybrid modes)
-      if (gfx != null && (this.collisionMode == PHYS_MODE_PIXELS || this.collisionMode == PHYS_MODE_HYBRID)) {
-        for (let i = 0; i < PHYS_MAX_BODIES; i++) {
-          if (this.active[i] == 0 || this.enabled[i] == 0 || this.isStatic[i] != 0) continue;
-          this.resolveBodyVsPixels(i, gfx);
+        // 3b) Pixel-buffer terrain collisions (Pixels & Hybrid modes)
+        if (
+          iter == 0 &&
+          gfx != null &&
+          (this.collisionMode == PHYS_MODE_PIXELS || this.collisionMode == PHYS_MODE_HYBRID)
+        ) {
+          for (let i = 0; i < PHYS_MAX_BODIES; i++) {
+            if (this.active[i] == 0 || this.enabled[i] == 0 || this.isStatic[i] != 0) continue;
+            this.resolveBodyVsPixels(i, gfx);
+          }
         }
-      }
 
-      // 4) World boundaries (corner-aware angular plane impulse for boxes + rolling contact for circles)
-      if (this.hasBounds) {
+        // 4) World boundaries (corner-aware angular plane impulse for boxes + rolling contact for circles)
+        if (this.hasBounds) {
         for (let i = 0; i < PHYS_MAX_BODIES; i++) {
           if (this.active[i] == 0 || this.enabled[i] == 0 || this.isStatic[i] != 0) continue;
           let hit = false;
@@ -1395,6 +1450,7 @@ export class Physics2D {
             this.lastHitId[i] = PHYS_HIT_BOUNDS;
           }
         }
+      }
       }
     }
 
@@ -1592,6 +1648,10 @@ export class Physics2D {
 
   getY(id: i32): f64 {
     return this.validId(id) && this.active[id] != 0 ? this.y[id] : 0.0;
+  }
+
+  isBodyEnabled(id: i32): i32 {
+    return this.validId(id) && this.active[id] != 0 && this.enabled[id] != 0 ? 1 : 0;
   }
 
   getVx(id: i32): f64 {
