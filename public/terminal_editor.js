@@ -32,7 +32,7 @@ export function countUnnumberedCodeLines(lines) {
   return count;
 }
 
-export const EDITOR_HOT_RELOAD_DEBOUNCE_MS = 350;
+export const EDITOR_HOT_RELOAD_DEBOUNCE_MS = 450;
 
 export const HOTRELOAD_CODE = {
   EMPTY: 0,
