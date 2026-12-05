@@ -248,6 +248,7 @@ class RemappedPos {
 export class BasicVM {
   program: Array<ProgramLine>;
   lineMap: Map<i32, i32>;
+  labelMap: Map<string, i32>;
   dataItems: Array<DataItem>;
   dataCursor: i32;
 
@@ -323,6 +324,7 @@ export class BasicVM {
   constructor() {
     this.program = new Array<ProgramLine>();
     this.lineMap = new Map<i32, i32>();
+    this.labelMap = new Map<string, i32>();
     this.dataItems = new Array<DataItem>();
     this.dataCursor = 0;
 
@@ -388,6 +390,8 @@ export class BasicVM {
   init(): void {
     this.program = new Array<ProgramLine>();
     this.lineMap = new Map<i32, i32>();
+    this.labelMap = new Map<string, i32>();
+    this.labelMap = new Map<string, i32>();
     this.vfs.resetAll();
     this.seedDefaultMonopolyFiles();
     this.clearRuntime();
@@ -690,14 +694,38 @@ export class BasicVM {
   loadProgram(source: string): i32 {
     this.program = new Array<ProgramLine>();
     this.lineMap = new Map<i32, i32>();
+    this.labelMap = new Map<string, i32>();
     this.clearRuntime();
     const pre = preprocessProgramLines(source);
     for (let i = 0; i < pre.length; i++) {
-      this.program.push(buildProgramLine(pre[i].lineNum, pre[i].rawText));
+      this.program.push(buildProgramLine(pre[i].lineNum, pre[i].rawText, pre[i].hasExplicitNum));
     }
     this.rebuildIndexAndPrescan();
     this.status = STATUS_IDLE;
     return this.program.length;
+  }
+
+  hasOnlyExplicitLineNums(prog: Array<ProgramLine>): bool {
+    for (let i = 0; i < prog.length; i++) {
+      if (!prog[i].hasExplicitNum) return false;
+    }
+    return true;
+  }
+
+  isZeroArgGfxPhysCmd(name: string): bool {
+    return (
+      name == "GCLS" ||
+      name == "PDRAW" ||
+      name == "PCLEAR" ||
+      name == "PHYSDRAW" ||
+      name == "PHYSSTEP" ||
+      name == "PHYSINIT" ||
+      name == "VSYNC" ||
+      name == "FLIP" ||
+      name == "CAMERA" ||
+      name == "CLIP" ||
+      name == "PSTEP"
+    );
   }
 
   countChangedLines(oldProg: Array<ProgramLine>, newProg: Array<ProgramLine>): i32 {
@@ -791,9 +819,11 @@ export class BasicVM {
     const newProg = new Array<ProgramLine>();
     const pre = preprocessProgramLines(source);
     for (let i = 0; i < pre.length; i++) {
-      newProg.push(buildProgramLine(pre[i].lineNum, pre[i].rawText));
+      newProg.push(buildProgramLine(pre[i].lineNum, pre[i].rawText, pre[i].hasExplicitNum));
     }
-    sortProgramLines(newProg);
+    if (this.hasOnlyExplicitLineNums(newProg)) {
+      sortProgramLines(newProg);
+    }
     const newLineMap = new Map<i32, i32>();
     for (let i = 0; i < newProg.length; i++) {
       if (!newLineMap.has(newProg[i].lineNum)) {
@@ -994,11 +1024,12 @@ export class BasicVM {
   }
 
   rebuildIndexAndPrescan(): void {
-    sortProgramLines(this.program);
+    if (this.hasOnlyExplicitLineNums(this.program)) {
+      sortProgramLines(this.program);
+    }
     this.lineMap = new Map<i32, i32>();
     for (let i = 0; i < this.program.length; i++) {
-      // If duplicate line numbers exist in OCR source (like hang.bas), keep last or first?
-      // Keeping first makes GOTO 25 / GOTO 50 jump to the first statement on that line.
+      // If duplicate line numbers exist in OCR source (like hang.bas), keep first.
       if (!this.lineMap.has(this.program[i].lineNum)) {
         this.lineMap.set(this.program[i].lineNum, i);
       }
@@ -1009,6 +1040,22 @@ export class BasicVM {
   prescanProgram(): void {
     this.dataItems = new Array<DataItem>();
     this.userFns = new Map<string, FnDef>();
+    this.labelMap = new Map<string, i32>();
+    for (let li = 0; li < this.program.length; li++) {
+      const toks = this.program[li].tokens;
+      if (
+        toks.length >= 2 &&
+        toks[0].kind == TK_IDENT &&
+        toks[1].kind == TK_SEP &&
+        toks[1].text == ":" &&
+        !toks[0].text.endsWith("$") &&
+        !this.isZeroArgGfxPhysCmd(toks[0].text)
+      ) {
+        if (!this.labelMap.has(toks[0].text)) {
+          this.labelMap.set(toks[0].text, li);
+        }
+      }
+    }
     for (let li = 0; li < this.program.length; li++) {
       const pl = this.program[li];
       const toks = pl.tokens;
@@ -1132,7 +1179,11 @@ export class BasicVM {
     let out = "";
     for (let i = 0; i < this.program.length; i++) {
       const pl = this.program[i];
-      out += pl.lineNum.toString() + " " + pl.rawText + "\n";
+      if (pl.hasExplicitNum) {
+        out += pl.lineNum.toString() + " " + pl.rawText + "\n";
+      } else {
+        out += pl.rawText + "\n";
+      }
     }
     return out;
   }
@@ -1140,9 +1191,14 @@ export class BasicVM {
   listProgramRange(startLine: i32, endLine: i32): void {
     for (let i = 0; i < this.program.length; i++) {
       const pl = this.program[i];
-      if (startLine >= 0 && pl.lineNum < startLine) continue;
-      if (endLine >= 0 && pl.lineNum > endLine) continue;
-      this.emitText(pl.lineNum.toString() + " " + pl.rawText + "\n");
+      if (pl.hasExplicitNum) {
+        if (startLine >= 0 && pl.lineNum < startLine) continue;
+        if (endLine >= 0 && pl.lineNum > endLine) continue;
+        this.emitText(pl.lineNum.toString() + " " + pl.rawText + "\n");
+      } else {
+        if (startLine >= 0 || endLine >= 0) continue;
+        this.emitText(pl.rawText + "\n");
+      }
     }
   }
 
@@ -1970,6 +2026,12 @@ export class BasicVM {
     if (name == "PHYSANG" && !this.numArrays.has("PHYSANG")) {
       return Value.fromNum(this.phys.getAngleDeg(<i32>Math.trunc(a0)));
     }
+    if (
+      (name == "PHYSOMEGA" && !this.numArrays.has("PHYSOMEGA")) ||
+      (name == "PHYSANGVEL" && !this.numArrays.has("PHYSANGVEL"))
+    ) {
+      return Value.fromNum(this.phys.getOmegaDeg(<i32>Math.trunc(a0)));
+    }
     if (name == "FRE") return Value.fromNum(65536.0);
     if (name == "TIME" || name == "TIM") return Value.fromNum(Math.floor(hostTimeMs() / 1000.0) % 86400.0);
     if (name == "LEN") return Value.fromNum(<f64>s0.length);
@@ -2730,6 +2792,19 @@ export class BasicVM {
       }
     }
 
+    // Leading LABEL: on a line is a jump target no-op
+    if (
+      start == 0 &&
+      end == 1 &&
+      t0.kind == TK_IDENT &&
+      end < toks.length &&
+      toks[end].kind == TK_SEP &&
+      toks[end].text == ":" &&
+      this.labelMap.has(t0.text)
+    ) {
+      return;
+    }
+
     // Bare number at statement start (e.g. `ELSE 120` or `THEN 120`)
     if (t0.kind == TK_NUMBER && start + 1 == end) {
       this.jumpToLine(<i32>t0.numVal, lineIdx, start);
@@ -3129,6 +3204,50 @@ export class BasicVM {
       }
       return true;
     }
+    if (cmd == "PHYSANGVEL" || cmd == "PHYSOMEGA") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      if (args.length >= 2) {
+        this.phys.setOmegaDeg(<i32>Math.trunc(args[0].num), args[1].num);
+      }
+      return true;
+    }
+    if (cmd == "PHYSTORQUE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      if (args.length >= 2) {
+        this.phys.addTorque(<i32>Math.trunc(args[0].num), args[1].num);
+      }
+      return true;
+    }
+    if (cmd == "PHYSMOVE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 3);
+      if (args.length >= 1) {
+        const id = <i32>Math.trunc(args[0].num);
+        const dirDeg = args.length >= 2 ? args[1].num : 0.0;
+        const speed = args.length >= 3 ? args[2].num : 100.0;
+        this.phys.setMoveDir(id, dirDeg, speed);
+      }
+      return true;
+    }
+    if (cmd == "PHYSDRIVE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 4);
+      if (args.length >= 1) {
+        const id = <i32>Math.trunc(args[0].num);
+        const dirDeg = args.length >= 2 ? args[1].num : 0.0;
+        const speed = args.length >= 3 ? args[2].num : 80.0;
+        const dist = args.length >= 4 ? args[3].num : 0.0;
+        this.phys.setDrive(id, dirDeg, speed, dist);
+      }
+      return true;
+    }
+    if (cmd == "PHYSSPIN") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      if (args.length >= 1) {
+        const id = <i32>Math.trunc(args[0].num);
+        const degPerSec = args.length >= 2 ? args[1].num : 90.0;
+        this.phys.setSpin(id, degPerSec);
+      }
+      return true;
+    }
     if (cmd == "PHYSENABLE") {
       const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
       const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
@@ -3202,11 +3321,19 @@ export class BasicVM {
       this.phys.setAnchorSpring(sid, a, ax, ay, rest, k, damp);
       return true;
     }
+    if (cmd == "PHYSMODE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 3);
+      const mode = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const bg = args.length >= 2 ? <i32>Math.trunc(args[1].num) : -1;
+      const bounce = args.length >= 3 ? args[2].num : 0.65;
+      this.phys.setCollisionMode(mode, bg, bounce);
+      return true;
+    }
     if (cmd == "PHYSSTEP") {
       const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
       const dt = args.length >= 1 ? args[0].num : 0.033;
       const substeps = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 4;
-      this.phys.step(dt, substeps);
+      this.phys.step(dt, substeps, this.gfx);
       return true;
     }
     if (cmd == "PHYSDRAW") {
@@ -3227,6 +3354,15 @@ export class BasicVM {
     this.pcTokIdx = 0;
   }
 
+  jumpToLabel(label: string, fromLineIdx: i32, fromTokIdx: i32): void {
+    if (!this.labelMap.has(label)) {
+      this.setError(1, "UNDEFINED LABEL " + label, fromLineIdx, fromTokIdx);
+      return;
+    }
+    this.pcLineIdx = this.labelMap.get(label);
+    this.pcTokIdx = 0;
+  }
+
   execGoto(toks: Array<Token>, p: i32, end: i32, lineIdx: i32): void {
     if (p >= end) return;
     // Check `GOTO expr OF l1, l2, ...` (HP BASIC computed GOTO)
@@ -3244,6 +3380,10 @@ export class BasicVM {
     }
     if (toks[p].kind == TK_NUMBER) {
       this.jumpToLine(<i32>toks[p].numVal, lineIdx, p);
+      return;
+    }
+    if (toks[p].kind == TK_IDENT && p + 1 == end && this.labelMap.has(toks[p].text)) {
+      this.jumpToLabel(toks[p].text, lineIdx, p);
       return;
     }
     const ln = <i32>Math.trunc(this.evalExpr(toks, p, lineIdx).num);
@@ -3270,6 +3410,10 @@ export class BasicVM {
       this.jumpToLine(<i32>toks[p].numVal, lineIdx, p);
       return;
     }
+    if (toks[p].kind == TK_IDENT && p + 1 == end && this.labelMap.has(toks[p].text)) {
+      this.jumpToLabel(toks[p].text, lineIdx, p);
+      return;
+    }
     const ln = <i32>Math.trunc(this.evalExpr(toks, p, lineIdx).num);
     this.jumpToLine(ln, lineIdx, p);
   }
@@ -3286,6 +3430,9 @@ export class BasicVM {
     while (p < end) {
       if (toks[p].kind == TK_NUMBER) {
         targets.push(<i32>toks[p].numVal);
+      } else if (toks[p].kind == TK_IDENT && this.labelMap.has(toks[p].text)) {
+        const lIdx = this.labelMap.get(toks[p].text);
+        targets.push(this.program[lIdx].lineNum);
       }
       p++;
       if (p < end && toks[p].kind == TK_COMMA) p++;
@@ -3301,6 +3448,8 @@ export class BasicVM {
       if (q < end && toks[q].kind == TK_KW && toks[q].kw == KW_GOTO) q++;
       if (q < end && toks[q].kind == TK_NUMBER) {
         this.onErrorLine = <i32>toks[q].numVal;
+      } else if (q < end && toks[q].kind == TK_IDENT && this.labelMap.has(toks[q].text)) {
+        this.onErrorLine = this.program[this.labelMap.get(toks[q].text)].lineNum;
       } else {
         this.onErrorLine = 0;
       }
@@ -3321,7 +3470,11 @@ export class BasicVM {
 
     const targets = new Array<i32>();
     while (q < end) {
-      if (toks[q].kind == TK_NUMBER) targets.push(<i32>toks[q].numVal);
+      if (toks[q].kind == TK_NUMBER) {
+        targets.push(<i32>toks[q].numVal);
+      } else if (toks[q].kind == TK_IDENT && this.labelMap.has(toks[q].text)) {
+        targets.push(this.program[this.labelMap.get(toks[q].text)].lineNum);
+      }
       q++;
       if (q < end && toks[q].kind == TK_COMMA) q++;
     }
@@ -3363,18 +3516,23 @@ export class BasicVM {
       const wasGoto = toks[q].kw == KW_GOTO;
       if (!wasGoto) q++;
       let targetNumIdx: i32 = -1;
-      if (!wasGoto && q < toks.length && toks[q].kind == TK_NUMBER) {
-        targetNumIdx = q;
-      } else if (wasGoto && q + 1 < toks.length && toks[q + 1].kind == TK_NUMBER) {
-        targetNumIdx = q + 1;
-      } else if (
-        !wasGoto &&
-        q + 1 < toks.length &&
-        toks[q].kind == TK_KW &&
-        toks[q].kw == KW_GOTO &&
-        toks[q + 1].kind == TK_NUMBER
-      ) {
-        targetNumIdx = q + 1;
+      let targetLabelIdx: i32 = -1;
+      if (!wasGoto && q < toks.length) {
+        if (toks[q].kind == TK_NUMBER) {
+          targetNumIdx = q;
+        } else if (toks[q].kind == TK_IDENT && this.labelMap.has(toks[q].text)) {
+          targetLabelIdx = q;
+        } else if (
+          q + 1 < toks.length &&
+          toks[q].kind == TK_KW &&
+          toks[q].kw == KW_GOTO
+        ) {
+          if (toks[q + 1].kind == TK_NUMBER) targetNumIdx = q + 1;
+          else if (toks[q + 1].kind == TK_IDENT && this.labelMap.has(toks[q + 1].text)) targetLabelIdx = q + 1;
+        }
+      } else if (wasGoto && q + 1 < toks.length) {
+        if (toks[q + 1].kind == TK_NUMBER) targetNumIdx = q + 1;
+        else if (toks[q + 1].kind == TK_IDENT && this.labelMap.has(toks[q + 1].text)) targetLabelIdx = q + 1;
       }
 
       if (condTrue) {
@@ -3382,17 +3540,21 @@ export class BasicVM {
           this.jumpToLine(<i32>toks[targetNumIdx].numVal, lineIdx, targetNumIdx);
           return;
         }
+        if (targetLabelIdx >= 0) {
+          this.jumpToLabel(toks[targetLabelIdx].text, lineIdx, targetLabelIdx);
+          return;
+        }
         // Otherwise point PC to `q` on THIS line and execute remaining statements!
         this.pcLineIdx = lineIdx;
         this.pcTokIdx = q;
         return;
       }
-      // If `IF <cond> THEN <lineNum> \` or `:`, treat separator as end of the jump statement
-      // so fallback statements on the same line run when <cond> is false (e.g. `IF P=0 THEN 118 \ B=0`).
-      if (targetNumIdx >= 0 && targetNumIdx + 1 < toks.length && toks[targetNumIdx + 1].kind == TK_SEP) {
-        if (targetNumIdx + 2 < toks.length && toks[targetNumIdx + 2].kind != TK_EOF) {
+      // If `IF <cond> THEN <lineNum|LABEL> \` or `:`, treat separator as end of the jump statement
+      const jumpTokIdx = targetNumIdx >= 0 ? targetNumIdx : targetLabelIdx;
+      if (jumpTokIdx >= 0 && jumpTokIdx + 1 < toks.length && toks[jumpTokIdx + 1].kind == TK_SEP) {
+        if (jumpTokIdx + 2 < toks.length && toks[jumpTokIdx + 2].kind != TK_EOF) {
           this.pcLineIdx = lineIdx;
-          this.pcTokIdx = targetNumIdx + 2;
+          this.pcTokIdx = jumpTokIdx + 2;
         } else {
           this.pcLineIdx = lineIdx + 1;
           this.pcTokIdx = 0;
@@ -3409,6 +3571,8 @@ export class BasicVM {
               q++;
               if (q < toks.length && toks[q].kind == TK_NUMBER) {
                 this.jumpToLine(<i32>toks[q].numVal, lineIdx, q);
+              } else if (q < toks.length && toks[q].kind == TK_IDENT && this.labelMap.has(toks[q].text)) {
+                this.jumpToLabel(toks[q].text, lineIdx, q);
               } else {
                 this.pcLineIdx = lineIdx;
                 this.pcTokIdx = q;
@@ -3968,6 +4132,17 @@ export class BasicVM {
     }
     if (p < end && toks[p].kind == TK_NUMBER) {
       const targetLine = <i32>toks[p].numVal;
+      for (let i = 0; i < this.dataItems.length; i++) {
+        if (this.dataItems[i].lineNum >= targetLine) {
+          this.dataCursor = i;
+          return;
+        }
+      }
+      this.dataCursor = this.dataItems.length;
+      return;
+    }
+    if (p < end && toks[p].kind == TK_IDENT && this.labelMap.has(toks[p].text)) {
+      const targetLine = this.program[this.labelMap.get(toks[p].text)].lineNum;
       for (let i = 0; i < this.dataItems.length; i++) {
         if (this.dataItems[i].lineNum >= targetLine) {
           this.dataCursor = i;

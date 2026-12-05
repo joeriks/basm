@@ -39,7 +39,19 @@ import {
   removePhysicsObjectFromCode,
   hitTestPhysicsObjects,
   getPhysicsObjectClickTarget,
+  parseObjectActivitiesFromCode,
+  formatObjectActivityLine,
+  insertObjectActivityIntoCode,
+  removeObjectActivityFromCode,
+  getPhysicsModeFromCode,
+  setPhysicsModeInCode,
 } from '../public/scene_sync.js';
+import {
+  COMMAND_PARAM_SCHEMAS,
+  parseCommandAtColumn,
+  formatCommandStatement,
+  updateCommandInCode,
+} from '../public/cmd_editor.js';
 
 test('Arithmetic, precedence, scientific notation, and relational operators', async () => {
   const vm = await WasmBasicHarness.create();
@@ -1061,7 +1073,7 @@ test('WASM hotReloadProgram live-patches running code, preserves variables/stack
   assert.match(out, /V1:\s*2\s+99/);
 
   // Empty source while active must NOT clobber the running program
-  const emptyRes = vm.hotReloadProgram('non-numbered draft');
+  const emptyRes = vm.hotReloadProgram('   \n   ');
   assert.equal(emptyRes.code, HOTRELOAD.EMPTY);
   assert.equal(emptyRes.status, STATUS.SLEEPING);
 
@@ -1483,14 +1495,17 @@ test('TerminalCodeEditor supports multi-line selection, copy/cut/paste replaceme
   assert.equal(ed.hasSelection(), false);
 });
 
-test('scene_sync parses, separates, inserts, edits, toggles ON/OFF, and removes 2D physics objects in code', () => {
+test('scene_sync parses, separates, inserts, edits, toggles ON/OFF, and removes 2D physics objects in unnumbered & numbered code', () => {
   let code = DEFAULT_PHYSICS_SCENE_STARTER;
+  assert.match(code, /^GRAFIK:/m);
+  assert.match(code, /GOTO GRAFIK/m);
   const initial = parsePhysicsObjectsFromCode(code);
   assert.equal(initial.length, 2);
   assert.equal(initial[0].id, 0);
+  assert.equal(initial[0].lineNum, null);
   assert.equal(initial[1].id, 1);
 
-  // Draw a new box -> receives separate id=2 cleanly before the 500 render loop
+  // Draw a new box -> receives separate id=2 cleanly before GRAFIK: loop without forcing line numbers
   const nextId = allocateNextPhysicsId(initial);
   assert.equal(nextId, 2);
   const ins = insertPhysicsObjectIntoCode(code, {
@@ -1504,17 +1519,17 @@ test('scene_sync parses, separates, inserts, edits, toggles ON/OFF, and removes 
     color: 12,
   });
   assert.equal(ins.id, 2);
-  assert.equal(ins.lineNum, 120);
+  assert.equal(ins.lineNum, null);
   code = ins.text;
   const afterIns = parsePhysicsObjectsFromCode(code);
   assert.equal(afterIns.length, 3);
   assert.equal(afterIns[2].kind, 'box');
   assert.equal(afterIns[2].x, 180);
 
-  // Toggle object #2 OFF then ON
+  // Toggle object #2 OFF then ON (unnumbered line)
   const off = togglePhysicsObjectInCode(code, afterIns[2].lineIndex);
   assert.equal(off.enabled, false);
-  assert.match(off.text, /120 REM \[OFF\] PHYSBOX 2,/);
+  assert.match(off.text, /^REM \[OFF\] PHYSBOX 2,/m);
   const parsedOff = parsePhysicsObjectsFromCode(off.text);
   assert.equal(parsedOff.length, 3);
   assert.equal(parsedOff[2].enabled, false);
@@ -1522,7 +1537,7 @@ test('scene_sync parses, separates, inserts, edits, toggles ON/OFF, and removes 
 
   const on = togglePhysicsObjectInCode(off.text, afterIns[2].lineIndex);
   assert.equal(on.enabled, true);
-  assert.match(on.text, /120 PHYSBOX 2,/);
+  assert.match(on.text, /^PHYSBOX 2,/m);
 
   // Batch all OFF / all ON
   const allOff = setAllPhysicsObjectsEnabled(on.text, false);
@@ -1536,7 +1551,15 @@ test('scene_sync parses, separates, inserts, edits, toggles ON/OFF, and removes 
   const removed = removePhysicsObjectFromCode(allOn.text, afterIns[2].lineIndex);
   assert.equal(parsePhysicsObjectsFromCode(removed.text).length, 2);
 
-  // Drawing on empty code scaffolds physics loop automatically
+  // Numbered scenes continue to insert with incremented line numbers
+  const numberedIns = insertPhysicsObjectIntoCode(
+    ['10 PHYSINIT 0, 420', '20 PHYSBOX 0, 160, 188, 220, 10, 0', '500 PHYSSTEP 0.033', '510 GOTO 500'].join('\n'),
+    { kind: 'box', id: 1, x: 180, y: 90, w: 30, h: 16, mass: 1, color: 12 }
+  );
+  assert.equal(numberedIns.lineNum, 30);
+  assert.match(numberedIns.text, /30 PHYSBOX 1,/);
+
+  // Drawing on empty code scaffolds unnumbered physics loop automatically
   const fromEmpty = insertPhysicsObjectIntoCode('', {
     kind: 'ball',
     x: 80,
@@ -1547,6 +1570,7 @@ test('scene_sync parses, separates, inserts, edits, toggles ON/OFF, and removes 
   });
   assert.equal(fromEmpty.id, 0);
   assert.match(fromEmpty.text, /PHYSINIT/);
+  assert.match(fromEmpty.text, /GRAFIK:/);
   assert.match(fromEmpty.text, /PHYSSTEP/);
   assert.equal(parsePhysicsObjectsFromCode(fromEmpty.text).length, 1);
 
@@ -1562,7 +1586,7 @@ test('scene_sync parses, separates, inserts, edits, toggles ON/OFF, and removes 
   });
   assert.equal(rotRes.obj.angle, 45);
   assert.equal(rotRes.obj.isStatic, true);
-  assert.match(rotRes.text, /120 PHYSBOX 2, 200, 110, 60, 12, 0, 8, 0\.45, 0\.3, 45/);
+  assert.match(rotRes.text, /^PHYSBOX 2, 200, 110, 60, 12, 0, 8, 0\.45, 0\.3, 45/m);
   const parsedRot = parsePhysicsObjectsFromCode(rotRes.text);
   assert.equal(parsedRot[2].angle, 45);
   // Point along 45-deg rotated major axis (+18, +18 from center 200,110 -> rotated local x ~25.4 <= 30, y ~0 <= 6)
@@ -1572,17 +1596,23 @@ test('scene_sync parses, separates, inserts, edits, toggles ON/OFF, and removes 
   const missRot = hitTestPhysicsObjects(parsedRot, 218, 92);
   assert.equal(missRot, null);
 
-  // Switching kind + enabled state via updatePhysicsObjectInCode
+  // Switching kind + enabled state via updatePhysicsObjectInCode (unnumbered & numbered)
   const switched = updatePhysicsObjectInCode(rotRes.text, afterIns[2].lineIndex, {
     kind: 'ball',
     r: 14,
     enabled: false,
   });
-  assert.match(switched.text, /120 REM \[OFF\] PHYSBALL 2,/);
+  assert.match(switched.text, /^REM \[OFF\] PHYSBALL 2,/m);
+  const switchedNum = updatePhysicsObjectInCode(numberedIns.text, 2, {
+    kind: 'ball',
+    r: 14,
+    enabled: false,
+  });
+  assert.match(switchedNum.text, /30 REM \[OFF\] PHYSBALL 1,/);
 
-  // Click target matching in code editor
+  // Click target matching in code editor (both numbered and unnumbered)
   assert.equal(getPhysicsObjectClickTarget('120 PHYSBALL 7, 160, 80, 10', 4), true); // 'PHYSBALL'
-  assert.equal(getPhysicsObjectClickTarget('120 PHYSBALL 7, 160, 80, 10', 13), true); // '7'
+  assert.equal(getPhysicsObjectClickTarget('PHYSBALL 7, 160, 80, 10', 9), true); // unnumbered '7'
   assert.equal(getPhysicsObjectClickTarget('120 PHYSBALL 7, 160, 80, 10', 18), false); // later coordinate
   assert.equal(getPhysicsObjectClickTarget('120 REM [OFF] PHYSBOX 2, 10, 10, 20, 20', 15), true);
   assert.equal(getPhysicsObjectClickTarget('10 PRINT "PHYSBALL 7"', 11), false);
@@ -1604,13 +1634,14 @@ test('WASM 2D physics rotation: tilted OBB ramp deflects ball, OBB-OBB SAT, rota
     '40 PHYSBALL 1, 160, 40, 8, 1, 10, 0.8, 0.05',
     '50 PHYSBOX 2, 160, 80, 24, 16, 1, 12, 0.5, 0.2',
     '60 PHYSROT 2, 35',
+    '65 A2INIT = INT(PHYSANG(2)+0.5)',
     '70 FOR F=1 TO 40',
     '80   PHYSSTEP 0.033, 4',
     '90   IF PHYSHIT(0, 2) THEN B=1',
     '100 NEXT F',
     '110 R=PHYSRAY(160, 10, 160, 190)',
     '120 PHYSDRAW 7',
-    '130 PRINT INT(PHYSX(1));B;R>=0;INT(PHYSANG(0)+0.5);INT(PHYSANG(2)+0.5)',
+    '130 PRINT INT(PHYSX(1));B;R>=0;INT(PHYSANG(0)+0.5);A2INIT;INT(PHYSANG(2)+0.5)',
     '140 END',
   ].join('\n');
 
@@ -1622,5 +1653,338 @@ test('WASM 2D physics rotation: tilted OBB ramp deflects ball, OBB-OBB SAT, rota
   assert.equal(nums[2], -1, 'Vertical ray should hit rotated OBB');
   assert.equal(nums[3], 25);
   assert.equal(nums[4], 35);
+  assert.notEqual(nums[5], 35, `Expected dynamic box #2 to rotate on collision with tilted ramp, got ${nums[5]}`);
   assert.deepEqual(vm.getGfxPixelRgba(160, 130), [0xab, 0x52, 0x36, 255]); // rotated brown ramp drawn
+});
+
+test('WASM 2D angular rigid-body physics: floor/platform torque settles plank flat, ledge tipping, PHYSANGVEL/PHYSOMEGA, clean FTRI', async () => {
+  const vm = await WasmBasicHarness.create();
+  const program = [
+    'GCLS 0',
+    'FTRI 50, 130, 110, 145, 70, 159, 10',
+    'PHYSINIT 0, 420',
+    'PHYSBOUNDS 0, 0, 320, 196, 0.25',
+    'PHYSBOX 0, 90, 160, 80, 12, 1, 10, 0.2, 0.4, 25',
+    'PHYSBOX 1, 230, 120, 60, 12, 0, 4, 0.3, 0.4, 0',
+    'PHYSBOX 2, 230, 85, 64, 12, 1, 12, 0.2, 0.4, 22',
+    'PHYSBOX 3, 280, 60, 30, 8, 0, 5, 0.2, 0.5, 0',
+    'PHYSBOX 4, 297, 48, 24, 12, 1, 8, 0.2, 0.5, 0',
+    'PHYSBOX 5, 60, 30, 20, 12, 1, 11, 0.3, 0.3, 0',
+    'PHYSOMEGA 5, 90',
+    'PHYSTORQUE 5, 5000',
+    'WMAX = 0',
+    'W5 = 0',
+    'FOR F = 1 TO 90',
+    '  PHYSSTEP 0.033, 6',
+    '  AW = ABS(PHYSANGVEL(0))',
+    '  IF AW > WMAX THEN WMAX = AW',
+    '  IF F = 1 THEN W5 = PHYSANGVEL(5)',
+    'NEXT F',
+    'A0 = PHYSANG(0)',
+    'A2 = PHYSANG(2)',
+    'A4 = PHYSANG(4)',
+    'PRINT INT(A0); INT(A2); INT(A4); INT(WMAX); INT(W5)',
+    'END',
+  ].join('\n');
+
+  const res = vm.runProgram(program);
+  assert.equal(res.status, STATUS.HALTED);
+  // Check FTRI bottom vertex regression fix: bottom-most row at y=159 must NOT span horizontally from x=50..70
+  assert.deepEqual(vm.getGfxPixelRgba(50, 159), [0x0a, 0x0c, 0x12, 255]);
+
+  const [a0, a2, a4, wmax, w5] = res.output.trim().split(/\s+/).map(Number);
+  const flatDist = (deg) => Math.min(deg % 360, 360 - (deg % 360));
+  assert.ok(wmax > 10, `Expected tilted plank to acquire angular velocity upon hitting floor, got WMAX=${wmax}`);
+  assert.ok(flatDist(a0) < 8, `Expected tilted plank #0 to topple flat on floor, got angle=${a0}`);
+  assert.ok(flatDist(a2) < 8, `Expected tilted plank #2 to topple flat on static platform, got angle=${a2}`);
+  assert.ok(a4 > 15 && a4 < 345, `Expected overhanging box #4 to tip clockwise off ledge, got angle=${a4}`);
+  assert.ok(w5 > 50, `Expected PHYSOMEGA + PHYSTORQUE to produce positive angular velocity, got w5=${w5}`);
+});
+
+test('WASM optional line numbers and named labels (GRAFIK:, GOTO/GOSUB/IF/ON/RESTORE) + hotReloadProgram', async () => {
+  const vm = await WasmBasicHarness.create();
+  const program = [
+    'REM PROGRAM UTAN RADNUMMER',
+    'RESTORE DATA_PT',
+    'READ A, B',
+    'K = 2',
+    'ON K GOTO SKIP_ME, GRAFIK',
+    'PRINT "FEL"',
+    'END',
+    '',
+    'SKIP_ME:',
+    'PRINT "ALDRIG"',
+    'END',
+    '',
+    'GRAFIK:',
+    'IF A = 10 THEN HELPER_CALL',
+    'PRINT "NEJ"',
+    'END',
+    '',
+    'HELPER_CALL:',
+    'GOSUB ADD_VAL',
+    'PRINT A; B; SUM',
+    'END',
+    '',
+    'ADD_VAL:',
+    'SUM = A + B',
+    'RETURN',
+    '',
+    'DATA_PT:',
+    'DATA 10, 32',
+  ].join('\n');
+
+  const res = vm.runProgram(program);
+  assert.equal(res.status, STATUS.HALTED);
+  const nums = res.output.trim().split(/\s+/).map(Number);
+  assert.deepEqual(nums, [10, 32, 42]);
+
+  // Verify hotReloadProgram works on unnumbered labeled code (updates cleanly without returning EMPTY)
+  const reloaded = vm.hotReloadProgram('GRAFIK:\nX = 99\nPRINT X\nEND');
+  assert.notEqual(reloaded.code, HOTRELOAD.EMPTY);
+  assert.equal(reloaded.lineCount, 4);
+  let st2 = vm.exports.startRun(-1);
+  let out2 = vm.drainOut();
+  while (st2 === STATUS.RUNNING) {
+    st2 = vm.exports.step(5000);
+    out2 += vm.drainOut();
+  }
+  assert.equal(st2, STATUS.HALTED);
+  assert.equal(out2.trim(), '99');
+});
+
+test('cmd_editor parses & updates all gfx/physics commands, expressions, multi-stmt lines, and unnumbered code', () => {
+  assert.ok(COMMAND_PARAM_SCHEMAS.PHYSINIT);
+  assert.ok(COMMAND_PARAM_SCHEMAS.PHYSBOUNDS);
+  assert.ok(COMMAND_PARAM_SCHEMAS.GRAD);
+
+  // PHYSINIT
+  const pInit = parseCommandAtColumn('PHYSINIT 0, 420', 2);
+  assert.ok(pInit && pInit.cmd === 'PHYSINIT');
+  assert.equal(pInit.lineNum, null);
+  assert.equal(pInit.values.gx, 0);
+  assert.equal(pInit.values.gy, 420);
+  const uInit = updateCommandInCode('PHYSINIT 0, 420', 0, pInit, { gx: -50, gy: 300 });
+  assert.equal(uInit.lineText, 'PHYSINIT -50, 300');
+
+  // Numbered PHYSBALL 7 with expression & multi-statement preservation
+  const pMulti = parseCommandAtColumn('GRAFIK: CIRCLE 160, 100, T*0.5, 10 : FRECT 0, 0, 10, 10, 4', 9);
+  assert.ok(pMulti && pMulti.cmd === 'CIRCLE');
+  assert.equal(pMulti.isSingleStmt, false);
+  assert.equal(pMulti.exprKeys.has('r'), true);
+  assert.equal(pMulti.values.r, 'T*0.5');
+  const uMulti = updateCommandInCode(
+    'GRAFIK: CIRCLE 160, 100, T*0.5, 10 : FRECT 0, 0, 10, 10, 4',
+    0,
+    pMulti,
+    { ...pMulti.values, cx: 180, color: 12 },
+    { exprKeys: pMulti.exprKeys }
+  );
+  assert.equal(uMulti.lineText, 'GRAFIK: CIRCLE 180, 100, T*0.5, 12 : FRECT 0, 0, 10, 10, 4');
+
+  // Expression formatted verbatim without quotes
+  assert.equal(formatCommandStatement('PHYSGRAV', { gx: 0, gy: 'G*2' }, new Set(['gy'])), 'PHYSGRAV 0, G*2');
+
+  // Single-statement disable/enable on unnumbered line
+  const pBall = parseCommandAtColumn('PHYSBALL 7, 100, 50, 8, 1, 10', 9);
+  assert.ok(pBall && pBall.cmd === 'PHYSBALL');
+  const uOff = updateCommandInCode('PHYSBALL 7, 100, 50, 8, 1, 10', 0, pBall, pBall.values, { enabled: false });
+  assert.match(uOff.lineText, /^REM \[OFF\] PHYSBALL 7, 100, 50, 8, 1, 10/);
+});
+
+test('WASM 2D object activities: PHYSMOVE launch dir/speed, PHYSDRIVE constant & patrol platform, PHYSSPIN static paddle', async () => {
+  const vm = await WasmBasicHarness.create();
+  const program = [
+    'PHYSINIT 0, 400',
+    'PHYSBOUNDS 0, 0, 320, 200, 0.8',
+    'PHYSBALL 0, 50, 100, 6, 1, 10, 0.7, 0.2',
+    'PHYSMOVE 0, 45, 100',
+    'PHYSBOX 1, 140, 160, 50, 10, 0, 4, 0.5, 0.8',
+    'PHYSDRIVE 1, 0, 120, 40',
+    'PHYSBALL 2, 140, 147, 8, 1, 12, 0.2, 0.8',
+    'PHYSBOX 3, 240, 100, 60, 8, 0, 11, 0.5, 0.3',
+    'PHYSSPIN 3, 180',
+    'X2START = PHYSX(2)',
+    'FOR F = 1 TO 10',
+    '  PHYSSTEP 0.033, 4',
+    'NEXT F',
+    'X0MID = PHYSX(0)',
+    'Y0MID = PHYSY(0)',
+    'X1MID = PHYSX(1)',
+    'X2MID = PHYSX(2)',
+    'A3MID = PHYSANG(3)',
+    'FOR F = 1 TO 25',
+    '  PHYSSTEP 0.033, 4',
+    'NEXT F',
+    'X1END = PHYSX(1)',
+    'PRINT INT(X0MID); INT(Y0MID); INT(X1MID); INT(X1END); INT(X2START); INT(X2MID); INT(A3MID)',
+    'END',
+  ].join('\n');
+
+  const res = vm.runProgram(program);
+  assert.equal(res.status, STATUS.HALTED);
+  const [x0mid, y0mid, x1mid, x1end, x2start, x2mid, a3mid] = res.output.trim().split(/\s+/).map(Number);
+
+  // PHYSMOVE 0, 45, 100 -> ~+23 px in both +X and +Y over 0.33s (from 50, 100)
+  assert.ok(x0mid > 68 && y0mid > 118, `Expected PHYSMOVE 45 deg ball to move down-right from (50,100), got (${x0mid},${y0mid})`);
+  // PHYSDRIVE 1, 0, 120, 40 -> moves right past 140 and stays bounded within [140..180] as patrol bounces back
+  assert.ok(x1mid > 160, `Expected patrol platform #1 to advance right from 140, got ${x1mid}`);
+  assert.ok(x1end >= 138 && x1end <= 182, `Expected patrol platform #1 to oscillate within 140..180, got ${x1end}`);
+  // Dynamic ball #2 resting on patrol platform #1 with friction 0.8 gets carried horizontally
+  assert.ok(x2mid > x2start + 5, `Expected moving patrol platform to carry ball #2 right (${x2start} -> ${x2mid})`);
+  // Static paddle #3 with PHYSSPIN 3, 180 spins continuously (~0.33s * 180 = ~59 deg)
+  assert.ok(a3mid >= 50 && a3mid <= 70, `Expected PHYSSPIN 180 deg/s static box to reach ~59 deg after 0.33s, got ${a3mid}`);
+});
+
+test('scene_sync & cmd_editor object activities: parse, insert, remove, and edit PHYSMOVE/PHYSDRIVE/PHYSSPIN in unnumbered & numbered code', () => {
+  assert.ok(COMMAND_PARAM_SCHEMAS.PHYSMOVE);
+  assert.ok(COMMAND_PARAM_SCHEMAS.PHYSDRIVE);
+  assert.ok(COMMAND_PARAM_SCHEMAS.PHYSSPIN);
+
+  // Unnumbered code: insert move, patrol, and spin activities after object #1
+  let unnum = [
+    'PHYSINIT 0, 420',
+    'PHYSBALL 1, 100, 80, 10, 1, 10',
+    'GRAFIK:',
+    'PHYSSTEP 0.033, 4',
+    'GOTO GRAFIK',
+  ].join('\n');
+
+  const insMove = insertObjectActivityIntoCode(unnum, 1, { id: 1, cmd: 'PHYSMOVE', dirDeg: 45, speed: 150 });
+  assert.equal(insMove.lineNum, null);
+  assert.match(insMove.text, /^PHYSMOVE 1, 45, 150$/m);
+  unnum = insMove.text;
+
+  const insPatrol = insertObjectActivityIntoCode(unnum, 1, { id: 1, cmd: 'PHYSDRIVE', dirDeg: 90, speed: 60, dist: 50 });
+  assert.match(insPatrol.text, /^PHYSDRIVE 1, 90, 60, 50$/m);
+  unnum = insPatrol.text;
+
+  const insSpin = insertObjectActivityIntoCode(unnum, 1, { id: 1, cmd: 'PHYSSPIN', degPerSec: 120 });
+  assert.match(insSpin.text, /^PHYSSPIN 1, 120$/m);
+  unnum = insSpin.text;
+
+  const acts = parseObjectActivitiesFromCode(unnum, 1);
+  assert.equal(acts.length, 3);
+  assert.equal(acts[0].cmd, 'PHYSMOVE');
+  assert.equal(acts[0].dirDeg, 45);
+  assert.match(acts[0].summary, /Startfart 45°/);
+  assert.equal(acts[1].cmd, 'PHYSDRIVE');
+  assert.equal(acts[1].dist, 50);
+  assert.match(acts[1].summary, /Patrull 90°/);
+  assert.equal(acts[2].cmd, 'PHYSSPIN');
+  assert.match(acts[2].summary, /Snurra 120°\/s/);
+
+  // Clicking on PHYSMOVE 1 in cmd_editor opens schema & updates cleanly
+  const pMove = parseCommandAtColumn('PHYSMOVE 1, 45, 150', 2);
+  assert.ok(pMove && pMove.cmd === 'PHYSMOVE');
+  const uMove = updateCommandInCode('PHYSMOVE 1, 45, 150', 0, pMove, { id: 1, dir: 180, speed: 220 });
+  assert.equal(uMove.lineText, 'PHYSMOVE 1, 180, 220');
+
+  // Remove activity line cleanly
+  const removed = removeObjectActivityFromCode(unnum, acts[1].lineIndex);
+  assert.equal(parseObjectActivitiesFromCode(removed.text, 1).length, 2);
+
+  // Numbered code: inserts numbered line right between 100 PHYSBOX and 500 loop
+  const numCode = '100 PHYSBOX 0, 160, 120, 40, 10, 0\n500 PHYSSTEP 0.033';
+  const insNum = insertObjectActivityIntoCode(numCode, 0, { id: 0, cmd: 'PHYSSPIN', degPerSec: -90 });
+  assert.equal(insNum.lineNum, 105);
+  assert.match(insNum.text, /^105 PHYSSPIN 0, -90$/m);
+});
+
+test('WASM 2D physics collision modes (PHYSMODE 0=geometry, 1=pixels, 2=hybrid)', async () => {
+  const vm = await WasmBasicHarness.create();
+
+  // Mode 0 (Geometry): ball falls right through drawn green LINE at y=120
+  const m0 = vm.runProgram([
+    'GCLS 1',
+    'LINE 40, 120, 200, 120, 11',
+    'PHYSINIT 0, 420',
+    'PHYSMODE 0',
+    'PHYSBOUNDS 0, 0, 320, 196, 0.4',
+    'PHYSBALL 0, 120, 60, 8, 1, 10, 0.3, 0.2',
+    'FOR F = 1 TO 45',
+    '  PHYSSTEP 0.033, 4',
+    'NEXT F',
+    'PRINT INT(PHYSY(0))',
+    'END',
+  ].join('\n'));
+  assert.equal(m0.status, STATUS.HALTED);
+  const y0 = Number(m0.output.trim());
+  assert.ok(y0 > 150, `Expected Mode 0 (Geometry) ball to fall through drawn line at y=120, got y=${y0}`);
+
+  // Mode 1 (Pixels): ball stops above drawn LINE floor, rolls right on diagonal pixel ramp, and tilted box rests above pixel line
+  const m1 = vm.runProgram([
+    'GCLS 1',
+    'LINE 20, 120, 120, 120, 11',
+    'LINE 130, 80, 230, 130, 11',
+    'LINE 240, 150, 310, 150, 11',
+    'PHYSINIT 0, 420',
+    'PHYSMODE 1, 1, 0.3',
+    'PHYSBOUNDS 0, 0, 320, 196, 0.4',
+    'PHYSBALL 0, 70, 60, 8, 1, 10, 0.2, 0.2',
+    'PHYSBALL 1, 150, 50, 7, 1, 12, 0.3, 0.05',
+    'PHYSBOX 2, 275, 100, 36, 10, 1, 8, 0.2, 0.4, 20',
+    'FOR F = 1 TO 50',
+    '  PHYSSTEP 0.033, 4',
+    'NEXT F',
+    'PRINT INT(PHYSY(0)); INT(PHYSX(1)); INT(PHYSY(2))',
+    'END',
+  ].join('\n'));
+  assert.equal(m1.status, STATUS.HALTED);
+  const [y1Floor, x1Slope, y2Box] = m1.output.trim().split(/\s+/).map(Number);
+  assert.ok(y1Floor < 120 && y1Floor >= 104, `Expected Mode 1 ball #0 to stop above drawn line y=120, got y=${y1Floor}`);
+  assert.ok(x1Slope > 158, `Expected Mode 1 ball #1 to deflect/roll right down pixel slope from x=150, got x=${x1Slope}`);
+  assert.ok(y2Box < 150 && y2Box >= 130, `Expected Mode 1 box #2 to stop above drawn line y=150, got y=${y2Box}`);
+
+  // Mode 2 (Hybrid): ball stops on drawn LINE floor AND collides with another dynamic PHYSBALL
+  const m2 = vm.runProgram([
+    'GCLS 1',
+    'LINE 10, 150, 310, 150, 11',
+    'PHYSINIT 0, 420',
+    'PHYSMODE 2',
+    'PHYSBOUNDS 0, 0, 320, 196, 0.4',
+    'PHYSBALL 0, 120, 138, 10, 1, 10, 0.5, 0.2',
+    'PHYSBALL 1, 60, 138, 10, 1, 12, 0.8, 0.1',
+    'PHYSMOVE 1, 0, 160',
+    'HIT01 = 0',
+    'FOR F = 1 TO 45',
+    '  PHYSSTEP 0.033, 4',
+    '  IF PHYSHIT(0, 1) THEN HIT01 = 1',
+    'NEXT F',
+    'PRINT INT(PHYSY(0)); HIT01',
+    'END',
+  ].join('\n'));
+  assert.equal(m2.status, STATUS.HALTED);
+  const [y2Floor, hit01] = m2.output.trim().split(/\s+/).map(Number);
+  assert.ok(y2Floor < 150, `Expected Mode 2 (Hybrid) ball #0 to rest above pixel floor y=150, got y=${y2Floor}`);
+  assert.equal(hit01, 1, 'Expected Mode 2 (Hybrid) dynamic balls #0 and #1 to also collide geometrically');
+});
+
+test('scene_sync & cmd_editor PHYSMODE helpers parse, insert, and update collision mode in unnumbered & numbered code', () => {
+  assert.ok(COMMAND_PARAM_SCHEMAS.PHYSMODE);
+
+  // Unnumbered code: default 0, insert mode 1, update to mode 2
+  const base = ['PHYSINIT 0, 420', 'PHYSBOUNDS 0, 14, 320, 196, 0.72', 'GRAFIK:', 'PHYSSTEP 0.033, 4', 'GOTO GRAFIK'].join('\n');
+  assert.equal(getPhysicsModeFromCode(base), 0);
+
+  const res1 = setPhysicsModeInCode(base, 1);
+  assert.equal(res1.mode, 1);
+  assert.match(res1.text, /^PHYSMODE 1$/m);
+  assert.equal(getPhysicsModeFromCode(res1.text), 1);
+
+  const res2 = setPhysicsModeInCode(res1.text, 2);
+  assert.equal(res2.mode, 2);
+  assert.match(res2.text, /^PHYSMODE 2$/m);
+  assert.equal(getPhysicsModeFromCode(res2.text), 2);
+
+  // Numbered code: preserves line number and extra parameters on update
+  const num = '10 PHYSINIT 0, 420\n20 PHYSMODE 1, 1, 0.5\n30 PHYSSTEP 0.033';
+  const resNum = setPhysicsModeInCode(num, 2);
+  assert.match(resNum.text, /^20 PHYSMODE 2, 1, 0\.5$/m);
+
+  // cmd_editor modal support for PHYSMODE
+  const pMode = parseCommandAtColumn('PHYSMODE 1, 0, 0.8', 2);
+  assert.ok(pMode && pMode.cmd === 'PHYSMODE');
+  const uMode = updateCommandInCode('PHYSMODE 1, 0, 0.8', 0, pMode, { ...pMode.values, mode: 2 });
+  assert.equal(uMode.lineText, 'PHYSMODE 2, 0, 0.8');
 });

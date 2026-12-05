@@ -105,6 +105,11 @@
           <button id="btnDrawBox" class="btn btn-toggle" type="button" title="Dra på skärmen för att rita en ny rörlig 2D-låda (skapar PHYSBOX i koden)">■ Låda</button>
           <button id="btnDrawWall" class="btn btn-toggle" type="button" title="Dra på skärmen för att rita en fast vägg/plattform (mass=0)">▬ Vägg</button>
           <button id="btnNewPhysScene" class="btn" type="button" title="Ladda en ren 2D fysikscen med golv och gravitation">✦ Fysikscen</button>
+          <select id="physModeSelect" class="console-mode-select" aria-label="Fysikens kollisionsläge" title="Välj om fysiken ska krocka mot geometri, synliga pixlar eller båda">
+            <option value="0">Fysik: Geometri</option>
+            <option value="1">Fysik: Pixlar</option>
+            <option value="2">Fysik: Hybrid</option>
+          </select>
         </div>
         <div id="consoleScreenWrap" class="console-screen-wrap">
           <canvas id="gfxCanvas" class="gfx-canvas" width="320" height="200"></canvas>
@@ -129,6 +134,7 @@
           <div class="insp-group">
             <button id="btnInspStatic" class="btn btn-mini" type="button" title="Växla mellan fast vägg (mass=0) och rörlig kropp (mass=1)">Fast</button>
             <button id="btnInspToggle" class="btn btn-mini" type="button" title="Tänd/släck objektet i koden">På</button>
+            <button id="btnInspActivity" class="btn btn-mini" type="button" title="Lägg till aktivitet på objektet (t.ex. rörelse i riktning & fart, patrull eller rotation)">⚡ Aktivitet</button>
             <button id="btnInspModal" class="btn btn-mini btn-accent" type="button" title="Öppna fönster med alla namngivna parametrar och beskrivningar">⚙ Parametrar</button>
             <button id="btnInspDelete" class="btn btn-mini btn-danger" type="button" title="Ta bort markerat objekt från koden (Delete)">🗑 Ta bort</button>
           </div>
@@ -147,8 +153,9 @@
           <span>GCLS</span><span>COLOR fg,bg</span><span>PSET/LINE</span><span>RECT/FRECT</span>
           <span>CIRCLE/FCIRCLE</span><span>ELLIPSE</span><span>ROTPOLY</span><span>GRAD</span>
           <span>CAMERA/CLIP</span><span>SPRDEF/SPRITE</span><span>PBURST/PSTEP/PDRAW</span>
-          <span>PHYSINIT/GRAV/BOUNDS</span><span>PHYSBALL/BOX/ENABLE</span><span>PHYSROT/ANG</span>
-          <span>PHYSSPRING/ANCHOR</span><span>PHYSSTEP/DRAW</span><span>PHYSX/Y/HIT/RAY</span>
+          <span>PHYSINIT/GRAV/BOUNDS</span><span>PHYSMODE</span><span>PHYSBALL/BOX/ENABLE</span><span>PHYSROT/OMEGA</span>
+          <span>PHYSMOVE/DRIVE/SPIN</span><span>PHYSSPRING/ANCHOR</span><span>PHYSSTEP/DRAW</span>
+          <span>PHYSX/Y/ANGVEL/HIT/RAY</span>
         </div>
         <pre id="consoleLog" class="console-log"></pre>
       </section>
@@ -258,6 +265,7 @@
           </label>
         </div>
         <div id="objModalFields" class="obj-modal-fields"></div>
+        <div id="objModalActivities" class="obj-modal-activities hidden"></div>
         <pre id="objModalCodePreview" class="obj-modal-preview"></pre>
         <div class="obj-modal-footer">
           <button id="btnObjModalSave" class="btn btn-accent" type="button">▶ Spara &amp; Kör</button>

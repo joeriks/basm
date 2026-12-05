@@ -108,10 +108,12 @@ import {
 export class PreprocessedLine {
   lineNum: i32;
   rawText: string;
+  hasExplicitNum: bool;
 
-  constructor(lineNum: i32, rawText: string) {
+  constructor(lineNum: i32, rawText: string, hasExplicitNum: bool = true) {
     this.lineNum = lineNum;
     this.rawText = rawText;
+    this.hasExplicitNum = hasExplicitNum;
   }
 }
 
@@ -142,13 +144,70 @@ function stripLeadingLineNumber(line: string): string {
   return s.slice(i);
 }
 
+function endsWithWordUpper(u: string, word: string): bool {
+  if (!u.endsWith(word)) return false;
+  if (u.length == word.length) return true;
+  const ch = u.charCodeAt(u.length - word.length - 1);
+  return !(ch >= 65 && ch <= 90) && !(ch >= 48 && ch <= 57);
+}
+
+function startsWithWordUpper(u: string, word: string): bool {
+  if (!u.startsWith(word)) return false;
+  if (u.length == word.length) return true;
+  const ch = u.charCodeAt(word.length);
+  return !(ch >= 65 && ch <= 90) && !(ch >= 48 && ch <= 57);
+}
+
+function isClassicDecContinuation(prevRaw: string, trimmed: string): bool {
+  if (trimmed.length == 0) return false;
+  const c0 = trimmed.charCodeAt(0);
+  // Leading continuation tokens (: \ & " ') or ELSE
+  if (c0 == 58 || c0 == 92 || c0 == 38 || c0 == 34 || c0 == 40 || c0 == 39) return true;
+  const uCur = trimmed.toUpperCase();
+  if (startsWithWordUpper(uCur, "ELSE")) return true;
+
+  const pTrim = trimAscii(prevRaw);
+  if (pTrim.length == 0) return false;
+  const uPrev = pTrim.toUpperCase();
+  // Multi-line classic comment blocks (! or REM)
+  if (pTrim.charCodeAt(0) == 33 || startsWithWordUpper(uPrev, "REM")) return true;
+
+  const last = pTrim.charCodeAt(pTrim.length - 1);
+  // Trailing operators / separators (: \ & , ; + - * / ()
+  if (
+    last == 58 || last == 92 || last == 38 || last == 44 || last == 59 ||
+    last == 43 || last == 45 || last == 42 || last == 47 || last == 40
+  ) {
+    return true;
+  }
+  if (
+    endsWithWordUpper(uPrev, "THEN") ||
+    endsWithWordUpper(uPrev, "ELSE") ||
+    endsWithWordUpper(uPrev, "AND") ||
+    endsWithWordUpper(uPrev, "OR")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
- * Splits a multi-line program into numbered lines, joining non-numbered
- * DEC BASIC-PLUS continuation lines onto the preceding numbered line.
+ * Splits a multi-line program into lines (with optional line numbers),
+ * while preserving DEC BASIC-PLUS continuation lines inside classic numbered programs.
  */
 export function preprocessProgramLines(source: string): Array<PreprocessedLine> {
   const result = new Array<PreprocessedLine>();
   const rawLines = source.split("\n");
+
+  let hasAnyNumbered = false;
+  for (let i = 0; i < rawLines.length; i++) {
+    if (parseLeadingLineNumber(rawLines[i]) >= 0) {
+      hasAnyNumbered = true;
+      break;
+    }
+  }
+
+  let synthLineNum: i32 = 100001;
   for (let i = 0; i < rawLines.length; i++) {
     let line = rawLines[i];
     if (line.endsWith("\r")) {
@@ -159,11 +218,17 @@ export function preprocessProgramLines(source: string): Array<PreprocessedLine> 
 
     const lineNum = parseLeadingLineNumber(line);
     if (lineNum >= 0) {
-      result.push(new PreprocessedLine(lineNum, stripLeadingLineNumber(line)));
-    } else if (result.length > 0) {
+      result.push(new PreprocessedLine(lineNum, stripLeadingLineNumber(line), true));
+    } else if (
+      hasAnyNumbered &&
+      result.length > 0 &&
+      isClassicDecContinuation(result[result.length - 1].rawText, trimmed)
+    ) {
       // Continuation line: append to previous numbered line
       const prev = result[result.length - 1];
       prev.rawText = prev.rawText + " " + trimmed;
+    } else {
+      result.push(new PreprocessedLine(synthLineNum++, trimmed, false));
     }
   }
   return result;
@@ -855,8 +920,8 @@ export function tokenizeStatementLine(rawText: string): Array<Token> {
         continue;
       }
 
-      // Scan contiguous identifier characters [A-Za-z0-9] + optional $ or % (and $$ for CVT$$)
-      while (i < len && isAlphaNumChar(rawText.charCodeAt(i))) i++;
+      // Scan contiguous identifier characters [A-Za-z0-9_] + optional $ or % (and $$ for CVT$$)
+      while (i < len && (isAlphaNumChar(rawText.charCodeAt(i)) || rawText.charCodeAt(i) == 95)) i++;
       if (i < len && (rawText.charCodeAt(i) == 36 || rawText.charCodeAt(i) == 37)) {
         i++;
         if (i < len && rawText.charCodeAt(i) == 36) i++; // CVT$$
@@ -866,9 +931,12 @@ export function tokenizeStatementLine(rawText: string): Array<Token> {
       let u = word.toUpperCase();
 
       // Packed keyword splitting at statement start or inside expressions
-      let splitLen = checkPackedStatementPrefix(rawText, start, u, expectStmtStart);
-      if (splitLen == 0) {
-        splitLen = checkPackedExprSplit(u, inForHeader);
+      let splitLen: i32 = 0;
+      if (u.indexOf("_") < 0) {
+        splitLen = checkPackedStatementPrefix(rawText, start, u, expectStmtStart);
+        if (splitLen == 0) {
+          splitLen = checkPackedExprSplit(u, inForHeader);
+        }
       }
       if (splitLen > 0) {
         i = start + splitLen;
@@ -946,7 +1014,11 @@ export function tokenizeStatementLine(rawText: string): Array<Token> {
   return tokens;
 }
 
-export function buildProgramLine(lineNum: i32, rawText: string): ProgramLine {
+export function buildProgramLine(
+  lineNum: i32,
+  rawText: string,
+  hasExplicitNum: bool = true
+): ProgramLine {
   const trimmed = trimLeftAscii(rawText);
   let isImageLine = false;
   let imageText = "";
@@ -959,5 +1031,5 @@ export function buildProgramLine(lineNum: i32, rawText: string): ProgramLine {
     imageText = trimmed.slice(1);
   }
   const tokens = tokenizeStatementLine(rawText);
-  return new ProgramLine(lineNum, rawText, tokens, isImageLine, imageText);
+  return new ProgramLine(lineNum, rawText, tokens, isImageLine, imageText, hasExplicitNum);
 }

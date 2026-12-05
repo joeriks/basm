@@ -276,19 +276,22 @@ export class ProgramLine {
   tokens: Array<Token>;
   isImageLine: bool;
   imageText: string;
+  hasExplicitNum: bool;
 
   constructor(
     lineNum: i32,
     rawText: string,
     tokens: Array<Token>,
     isImageLine: bool,
-    imageText: string
+    imageText: string,
+    hasExplicitNum: bool = true
   ) {
     this.lineNum = lineNum;
     this.rawText = rawText;
     this.tokens = tokens;
     this.isImageLine = isImageLine;
     this.imageText = imageText;
+    this.hasExplicitNum = hasExplicitNum;
   }
 }
 

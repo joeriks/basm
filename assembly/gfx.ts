@@ -228,6 +228,7 @@ export class GfxBuffer {
 
   clear(color: i32): void {
     const c = this.clampColor(color);
+    this.bgColor = c;
     const r = this.palR[c];
     const g = this.palG[c];
     const b = this.palB[c];
@@ -485,7 +486,11 @@ export class GfxBuffer {
         : ax + <i32>Math.round(<f64>(bx - ax) * beta);
       this.hspan(lx, rx, ay + i, color);
     }
-    this.hspan(ax, cx, cy, color);
+    if (by == cy) {
+      this.hspan(bx, cx, cy, color);
+    } else {
+      this.pset(cx, cy, color);
+    }
   }
 
   drawText(x: i32, y: i32, text: string, color: i32, scale: i32 = 1): void {

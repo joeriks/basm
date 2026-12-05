@@ -2,33 +2,35 @@
 import { DEFAULT_CONSOLE_STARTER } from './terminal_editor.js';
 
 export const DEFAULT_PHYSICS_SCENE_HEADER = [
-  '10 REM === INTERAKTIV 2D FYSIK-SCEN ===',
-  '20 PHYSINIT 0, 420',
-  '30 PHYSBOUNDS 0, 14, 320, 196, 0.72',
+  'REM === INTERAKTIV 2D FYSIK-SCEN ===',
+  'PHYSINIT 0, 420',
+  'PHYSBOUNDS 0, 14, 320, 196, 0.72',
 ];
 
 export const DEFAULT_PHYSICS_SCENE_LOOP = [
-  '500 GCLS 1',
-  '510 FRECT 0, 0, 320, 13, 0',
-  '520 GTEXT 6, 3, "2D FYSIK-SCEN  RITA NYA OBJEKT!", 7, 1',
-  '530 LINE 0, 13, 319, 13, 12',
-  '540 PHYSSTEP 0.033, 4',
-  '550 PHYSDRAW 7',
-  '560 PSTEP 1',
-  '570 PDRAW',
-  '580 VSYNC 25',
-  '590 GOTO 500',
+  '',
+  'GRAFIK:',
+  'GCLS 1',
+  'FRECT 0, 0, 320, 13, 0',
+  'GTEXT 6, 3, "2D FYSIK-SCEN  RITA NYA OBJEKT!", 7, 1',
+  'LINE 0, 13, 319, 13, 12',
+  'PHYSSTEP 0.033, 4',
+  'PHYSDRAW 7',
+  'PSTEP 1',
+  'PDRAW',
+  'VSYNC 25',
+  'GOTO GRAFIK',
 ];
 
 export const DEFAULT_PHYSICS_SCENE_STARTER = [
   ...DEFAULT_PHYSICS_SCENE_HEADER,
-  '100 PHYSBOX 0, 160, 188, 220, 10, 0, 4, 0.4, 0.4',
-  '110 PHYSBALL 1, 130, 50, 10, 1, 10, 0.8, 0.2',
+  'PHYSBOX 0, 160, 188, 220, 10, 0, 4, 0.4, 0.4',
+  'PHYSBALL 1, 130, 50, 10, 1, 10, 0.8, 0.2',
   ...DEFAULT_PHYSICS_SCENE_LOOP,
 ].join('\n');
 
-const ACTIVE_OBJ_RE = /^(\s*)(\d+)(\s+)(PHYSBALL|PHYSBOX)\s+(.+)$/i;
-const DISABLED_OBJ_RE = /^(\s*)(\d+)(\s+)REM\s+\[OFF\]\s+(PHYSBALL|PHYSBOX)\s+(.+)$/i;
+const ACTIVE_OBJ_RE = /^(\s*)(?:(\d+)(\s+))?(PHYSBALL|PHYSBOX)\s+(.+)$/i;
+const DISABLED_OBJ_RE = /^(\s*)(?:(\d+)(\s+))?REM\s+\[OFF\]\s+(PHYSBALL|PHYSBOX)\s+(.+)$/i;
 
 function splitTrailingRemark(rawArgs) {
   const s = String(rawArgs || '');
@@ -70,7 +72,7 @@ export function parsePhysicsObjectsFromCode(text) {
     }
     if (!match) continue;
 
-    const lineNum = Number(match[2]);
+    const lineNum = match[2] ? Number(match[2]) : null;
     const cmd = match[4].toUpperCase();
     const args = parseNumericArgList(match[5]);
     if (args.length < 4 || Number.isNaN(args[0]) || Number.isNaN(args[1]) || Number.isNaN(args[2])) {
@@ -158,12 +160,14 @@ export function formatPhysicsObjectLine(lineNum, obj) {
   const color = Math.trunc(Number(obj.color ?? (obj.kind === 'ball' ? 10 : 6))) & 15;
   const mass = Number(obj.mass ?? (obj.kind === 'ball' ? 1 : 0));
   const ang = normalizeAngleDeg(obj.angle || 0);
+  const hasLineNum = lineNum !== null && lineNum !== undefined && lineNum !== '' && Number.isFinite(Number(lineNum));
+  const prefix = hasLineNum ? `${Math.trunc(Number(lineNum))} ` : '';
 
   if (obj.kind === 'ball') {
     const r = Math.max(2, Math.round(Number(obj.r) || 8));
     const bounce = obj.bounce ?? 0.75;
     const fric = obj.fric ?? 0.2;
-    const base = `${lineNum} PHYSBALL ${id}, ${x}, ${y}, ${r}, ${mass}, ${color}, ${bounce}, ${fric}`;
+    const base = `${prefix}PHYSBALL ${id}, ${x}, ${y}, ${r}, ${mass}, ${color}, ${bounce}, ${fric}`;
     return ang !== 0 ? `${base}, ${ang}` : base;
   }
 
@@ -171,7 +175,7 @@ export function formatPhysicsObjectLine(lineNum, obj) {
   const h = Math.max(4, Math.round(Number(obj.h) || 12));
   const bounce = obj.bounce ?? (mass <= 0 ? 0.5 : 0.45);
   const fric = obj.fric ?? 0.3;
-  const base = `${lineNum} PHYSBOX ${id}, ${x}, ${y}, ${w}, ${h}, ${mass}, ${color}, ${bounce}, ${fric}`;
+  const base = `${prefix}PHYSBOX ${id}, ${x}, ${y}, ${w}, ${h}, ${mass}, ${color}, ${bounce}, ${fric}`;
   return ang !== 0 ? `${base}, ${ang}` : base;
 }
 
@@ -208,9 +212,14 @@ export function insertPhysicsObjectIntoCode(text, rawObj) {
     : allocateNextPhysicsId(existingObjects);
   const obj = { ...rawObj, id };
 
+  const usesNumbers = lines.some((l) => /^\s*\d+\b/.test(l));
+
   let loopStartIdx = lines.length;
   for (let i = 0; i < lines.length; i++) {
-    if (/\b(?:PHYSSTEP|PHYSDRAW|VSYNC|GOTO)\b/i.test(lines[i])) {
+    if (
+      /^\s*(?:GRAFIK|LOOP|MAIN|START)\s*:/i.test(lines[i]) ||
+      /\b(?:PHYSSTEP|PHYSDRAW|VSYNC|GOTO)\b/i.test(lines[i])
+    ) {
       loopStartIdx = i;
       break;
     }
@@ -227,29 +236,32 @@ export function insertPhysicsObjectIntoCode(text, rawObj) {
     insertAfterIdx = loopStartIdx > 0 ? loopStartIdx - 1 : lines.length - 1;
   }
 
-  const prevNum = insertAfterIdx >= 0 ? getLineNumAt(lines[insertAfterIdx]) : null;
-  const nextNum =
-    insertAfterIdx + 1 < lines.length ? getLineNumAt(lines[insertAfterIdx + 1]) : null;
+  let newLineNum = null;
+  if (usesNumbers) {
+    const prevNum = insertAfterIdx >= 0 ? getLineNumAt(lines[insertAfterIdx]) : null;
+    const nextNum =
+      insertAfterIdx + 1 < lines.length ? getLineNumAt(lines[insertAfterIdx + 1]) : null;
 
-  let newLineNum = 100;
-  if (prevNum !== null && nextNum !== null) {
-    const gap = nextNum - prevNum;
-    if (gap <= 1) {
-      const bareStmt = formatPhysicsObjectLine(prevNum, obj).replace(/^\d+\s+/, '');
-      lines[insertAfterIdx] = `${lines[insertAfterIdx]} : ${bareStmt}`;
-      return {
-        text: lines.join('\n'),
-        lineIndex: insertAfterIdx,
-        lineNum: prevNum,
-        id,
-      };
+    newLineNum = 100;
+    if (prevNum !== null && nextNum !== null) {
+      const gap = nextNum - prevNum;
+      if (gap <= 1) {
+        const bareStmt = formatPhysicsObjectLine(null, obj);
+        lines[insertAfterIdx] = `${lines[insertAfterIdx]} : ${bareStmt}`;
+        return {
+          text: lines.join('\n'),
+          lineIndex: insertAfterIdx,
+          lineNum: prevNum,
+          id,
+        };
+      }
+      const desired = prevNum + 10;
+      newLineNum = desired < nextNum ? desired : prevNum + Math.max(1, Math.floor(gap / 2));
+    } else if (prevNum !== null) {
+      newLineNum = prevNum + 10;
+    } else if (nextNum !== null) {
+      newLineNum = nextNum > 10 ? nextNum - 10 : Math.max(1, nextNum - 1);
     }
-    const desired = prevNum + 10;
-    newLineNum = desired < nextNum ? desired : prevNum + Math.max(1, Math.floor(gap / 2));
-  } else if (prevNum !== null) {
-    newLineNum = prevNum + 10;
-  } else if (nextNum !== null) {
-    newLineNum = nextNum > 10 ? nextNum - 10 : Math.max(1, nextNum - 1);
   }
 
   const newLine = formatPhysicsObjectLine(newLineNum, obj);
@@ -272,12 +284,14 @@ export function togglePhysicsObjectInCode(text, lineIndex) {
   const line = lines[lineIndex];
   const activeMatch = line.match(ACTIVE_OBJ_RE);
   if (activeMatch) {
-    lines[lineIndex] = `${activeMatch[1]}${activeMatch[2]}${activeMatch[3]}REM [OFF] ${activeMatch[4]} ${activeMatch[5]}`;
+    const prefix = `${activeMatch[1] || ''}${activeMatch[2] || ''}${activeMatch[3] || ''}`;
+    lines[lineIndex] = `${prefix}REM [OFF] ${activeMatch[4]} ${activeMatch[5]}`;
     return { text: lines.join('\n'), enabled: false };
   }
   const disabledMatch = line.match(DISABLED_OBJ_RE);
   if (disabledMatch) {
-    lines[lineIndex] = `${disabledMatch[1]}${disabledMatch[2]}${disabledMatch[3]}${disabledMatch[4]} ${disabledMatch[5]}`;
+    const prefix = `${disabledMatch[1] || ''}${disabledMatch[2] || ''}${disabledMatch[3] || ''}`;
+    lines[lineIndex] = `${prefix}${disabledMatch[4]} ${disabledMatch[5]}`;
     return { text: lines.join('\n'), enabled: true };
   }
   return { text: lines.join('\n'), enabled: true };
@@ -290,13 +304,15 @@ export function setAllPhysicsObjectsEnabled(text, enabled) {
     if (enabled) {
       const m = lines[i].match(DISABLED_OBJ_RE);
       if (m) {
-        lines[i] = `${m[1]}${m[2]}${m[3]}${m[4]} ${m[5]}`;
+        const prefix = `${m[1] || ''}${m[2] || ''}${m[3] || ''}`;
+        lines[i] = `${prefix}${m[4]} ${m[5]}`;
         changed++;
       }
     } else {
       const m = lines[i].match(ACTIVE_OBJ_RE);
       if (m) {
-        lines[i] = `${m[1]}${m[2]}${m[3]}REM [OFF] ${m[4]} ${m[5]}`;
+        const prefix = `${m[1] || ''}${m[2] || ''}${m[3] || ''}`;
+        lines[i] = `${prefix}REM [OFF] ${m[4]} ${m[5]}`;
         changed++;
       }
     }
@@ -346,7 +362,7 @@ export function getPhysicsObjectClickTarget(lineText, colIdx) {
   const s = String(lineText || '');
   const c = Number(colIdx);
   if (!Number.isFinite(c)) return false;
-  const m = s.match(/^\s*\d+\s+(?:REM\s+\[OFF\]\s+)?(PHYSBALL|PHYSBOX)(?:\s+(\d+))?/i);
+  const m = s.match(/^\s*(?:\d+\s+)?(?:REM\s+\[OFF\]\s+)?(PHYSBALL|PHYSBOX)(?:\s+(\d+))?/i);
   if (!m) return false;
   const cmdIdx = s.toUpperCase().indexOf(m[1].toUpperCase());
   if (cmdIdx < 0) return false;
@@ -381,11 +397,15 @@ export function updatePhysicsObjectInCode(text, lineIndex, patch = {}) {
   updated.isStatic = Number(updated.mass) <= 0;
 
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  const origLine = lines[lineIndex] || '';
+  const leadIndent = (origLine.match(/^(\s*)/) || ['', ''])[1];
   const formatted = formatPhysicsObjectLine(existing.lineNum, updated);
   if (!updated.enabled) {
-    lines[lineIndex] = formatted.replace(/^(\s*\d+\s+)/, '$1REM [OFF] ');
+    lines[lineIndex] = formatted.match(/^\d+\s+/)
+      ? `${leadIndent}${formatted.replace(/^(\d+\s+)/, '$1REM [OFF] ')}`
+      : `${leadIndent}REM [OFF] ${formatted}`;
   } else {
-    lines[lineIndex] = formatted;
+    lines[lineIndex] = `${leadIndent}${formatted}`;
   }
   return { text: lines.join('\n'), obj: updated };
 }
@@ -414,4 +434,234 @@ export function hitTestPhysicsObjects(objects, px, py) {
     }
   }
   return null;
+}
+
+const ACTIVITY_LINE_RE =
+  /^\s*(?:(\d+)\s+)?(REM\s+\[OFF\]\s+)?(PHYSMOVE|PHYSDRIVE|PHYSSPIN|PHYSVEL|PHYSOMEGA|PHYSANGVEL|PHYSFORCE|PHYSIMP)\s+(.+)$/i;
+
+function summarizeActivity(cmd, args) {
+  const dir = args.length >= 2 && Number.isFinite(args[1]) ? normalizeAngleDeg(args[1]) : 0;
+  const v2 = args.length >= 3 && Number.isFinite(args[2]) ? Math.round(args[2] * 100) / 100 : 0;
+  const v3 = args.length >= 4 && Number.isFinite(args[3]) ? Math.round(args[3] * 100) / 100 : 0;
+  switch (cmd) {
+    case 'PHYSMOVE':
+      return `→ Startfart ${dir}° · ${Math.round(v2)} px/s`;
+    case 'PHYSDRIVE':
+      return v3 > 0
+        ? `⇄ Patrull ${dir}° · ${Math.round(v2)} px/s · ${Math.round(v3)} px`
+        : `⇒ Motor ${dir}° · ${Math.round(v2)} px/s`;
+    case 'PHYSSPIN':
+    case 'PHYSOMEGA':
+    case 'PHYSANGVEL': {
+      const degS = args.length >= 2 && Number.isFinite(args[1]) ? Math.round(args[1]) : 90;
+      return `↻ Snurra ${degS}°/s`;
+    }
+    case 'PHYSVEL':
+      return `→ Fart (${Math.round(dir)}, ${Math.round(v2)})`;
+    case 'PHYSFORCE':
+      return `⚡ Kraft (${Math.round(dir)}, ${Math.round(v2)})`;
+    case 'PHYSIMP':
+      return `💥 Impuls (${Math.round(dir)}, ${Math.round(v2)})`;
+    default:
+      return cmd;
+  }
+}
+
+export function parseObjectActivitiesFromCode(text, targetId = null) {
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(ACTIVITY_LINE_RE);
+    if (!m) continue;
+    const lineNum = m[1] ? Number(m[1]) : null;
+    const enabled = !m[2];
+    const cmd = m[3].toUpperCase();
+    const args = parseNumericArgList(m[4]);
+    if (args.length < 1 || Number.isNaN(args[0])) continue;
+    const id = Math.trunc(args[0]);
+    if (targetId !== null && targetId !== undefined && id !== Math.trunc(Number(targetId))) {
+      continue;
+    }
+    const summary = summarizeActivity(cmd, args);
+    const dirDeg =
+      cmd === 'PHYSMOVE' || cmd === 'PHYSDRIVE'
+        ? normalizeAngleDeg(args.length >= 2 && !Number.isNaN(args[1]) ? args[1] : 0)
+        : null;
+    const speed =
+      cmd === 'PHYSMOVE' || cmd === 'PHYSDRIVE'
+        ? args.length >= 3 && !Number.isNaN(args[2])
+          ? args[2]
+          : cmd === 'PHYSMOVE'
+            ? 100
+            : 80
+        : cmd === 'PHYSSPIN' && args.length >= 2 && !Number.isNaN(args[1])
+          ? args[1]
+          : null;
+    const dist =
+      cmd === 'PHYSDRIVE' && args.length >= 4 && !Number.isNaN(args[3]) ? Math.max(0, args[3]) : 0;
+
+    out.push({
+      lineIndex: i,
+      lineNum,
+      enabled,
+      cmd,
+      id,
+      args,
+      dirDeg,
+      speed,
+      dist,
+      summary,
+    });
+  }
+  return out;
+}
+
+export function formatObjectActivityLine(lineNum, activity) {
+  const id = Math.max(0, Math.min(63, Math.trunc(Number(activity && activity.id) || 0)));
+  const hasLineNum =
+    lineNum !== null && lineNum !== undefined && lineNum !== '' && Number.isFinite(Number(lineNum));
+  const prefix = hasLineNum ? `${Math.trunc(Number(lineNum))} ` : '';
+  const type = String((activity && (activity.cmd || activity.type)) || 'PHYSMOVE').toUpperCase();
+
+  if (type === 'PHYSSPIN' || type === 'SPIN') {
+    const degPerSec = Math.round(Number(activity.degPerSec ?? activity.speed ?? 90) || 0);
+    return `${prefix}PHYSSPIN ${id}, ${degPerSec}`;
+  }
+  if (type === 'PHYSDRIVE' || type === 'DRIVE' || type === 'PATROL') {
+    const dirDeg = normalizeAngleDeg(activity.dirDeg ?? activity.dir ?? 0);
+    const speed = Math.round(Number(activity.speed ?? 80) || 0);
+    const dist = Math.max(0, Math.round(Number(activity.dist ?? 0) || 0));
+    return dist > 0 || type === 'PATROL'
+      ? `${prefix}PHYSDRIVE ${id}, ${dirDeg}, ${speed}, ${dist > 0 ? dist : 80}`
+      : `${prefix}PHYSDRIVE ${id}, ${dirDeg}, ${speed}`;
+  }
+
+  // Default: PHYSMOVE
+  const dirDeg = normalizeAngleDeg(activity.dirDeg ?? activity.dir ?? 0);
+  const speed = Math.round(Number(activity.speed ?? 120) || 0);
+  return `${prefix}PHYSMOVE ${id}, ${dirDeg}, ${speed}`;
+}
+
+export function insertObjectActivityIntoCode(text, objectLineIndex, activity) {
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  const targetId = Math.max(0, Math.min(63, Math.trunc(Number(activity && activity.id) || 0)));
+  const usesNumbers = lines.some((l) => /^\s*\d+\b/.test(l));
+
+  let afterIdx =
+    objectLineIndex >= 0 && objectLineIndex < lines.length
+      ? objectLineIndex
+      : lines.length - 1;
+
+  // Keep consecutive setup activities for this object grouped together after its definition line
+  for (let i = afterIdx + 1; i < lines.length; i++) {
+    const m = lines[i].match(ACTIVITY_LINE_RE);
+    if (!m) break;
+    const args = parseNumericArgList(m[4]);
+    if (args.length < 1 || Math.trunc(args[0]) !== targetId) break;
+    afterIdx = i;
+  }
+
+  let newLineNum = null;
+  if (usesNumbers) {
+    const prevNum = afterIdx >= 0 ? getLineNumAt(lines[afterIdx]) : null;
+    const nextNum = afterIdx + 1 < lines.length ? getLineNumAt(lines[afterIdx + 1]) : null;
+    newLineNum = 105;
+    if (prevNum !== null && nextNum !== null) {
+      const gap = nextNum - prevNum;
+      if (gap <= 1) {
+        const bareStmt = formatObjectActivityLine(null, { ...activity, id: targetId });
+        lines[afterIdx] = `${lines[afterIdx]} : ${bareStmt}`;
+        return {
+          text: lines.join('\n'),
+          lineIndex: afterIdx,
+          lineNum: prevNum,
+        };
+      }
+      newLineNum = prevNum + Math.max(1, Math.min(5, Math.floor(gap / 2)));
+    } else if (prevNum !== null) {
+      newLineNum = prevNum + 5;
+    } else if (nextNum !== null) {
+      newLineNum = Math.max(1, nextNum - 5);
+    }
+  }
+
+  const lineStr = formatObjectActivityLine(newLineNum, { ...activity, id: targetId });
+  const insertIdx = afterIdx + 1;
+  lines.splice(insertIdx, 0, lineStr);
+  return {
+    text: lines.join('\n'),
+    lineIndex: insertIdx,
+    lineNum: newLineNum,
+  };
+}
+
+export function removeObjectActivityFromCode(text, activityLineIndex) {
+  return removePhysicsObjectFromCode(text, activityLineIndex);
+}
+
+const PHYSMODE_LINE_RE = /^(\s*(?:\d+\s+)?)(PHYSMODE)\s+(.+)$/i;
+
+export function getPhysicsModeFromCode(text) {
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(PHYSMODE_LINE_RE);
+    if (!m) continue;
+    const args = parseNumericArgList(m[3]);
+    if (args.length >= 1 && !Number.isNaN(args[0])) {
+      const mode = Math.trunc(args[0]);
+      return mode < 0 ? 0 : (mode > 2 ? 2 : mode);
+    }
+  }
+  return 0;
+}
+
+export function setPhysicsModeInCode(text, mode) {
+  const clamped = Math.max(0, Math.min(2, Math.trunc(Number(mode) || 0)));
+  let workingText = String(text || '');
+  if (!hasPhysicsLoop(workingText) && isScaffoldReplaceable(workingText)) {
+    workingText = DEFAULT_PHYSICS_SCENE_STARTER;
+  }
+
+  const lines = workingText.replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(PHYSMODE_LINE_RE);
+    if (m) {
+      const rawTail = splitTrailingRemark(m[3]);
+      const parts = rawTail.split(',').map((s) => s.trim()).filter(Boolean);
+      const tailRest = parts.length > 1 ? `, ${parts.slice(1).join(', ')}` : '';
+      lines[i] = `${m[1]}PHYSMODE ${clamped}${tailRest}`;
+      return { text: lines.join('\n'), mode: clamped, lineIndex: i };
+    }
+  }
+
+  const usesNumbers = lines.some((l) => /^\s*\d+\b/.test(l));
+  let afterIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/\b(?:PHYSBOUNDS|PHYSINIT)\b/i.test(lines[i])) {
+      afterIdx = i;
+    }
+  }
+  if (afterIdx < 0) afterIdx = 0;
+
+  let newLineNum = null;
+  if (usesNumbers) {
+    const prevNum = getLineNumAt(lines[afterIdx]);
+    const nextNum = afterIdx + 1 < lines.length ? getLineNumAt(lines[afterIdx + 1]) : null;
+    newLineNum = 35;
+    if (prevNum !== null && nextNum !== null) {
+      const gap = nextNum - prevNum;
+      if (gap <= 1) {
+        lines[afterIdx] = `${lines[afterIdx]} : PHYSMODE ${clamped}`;
+        return { text: lines.join('\n'), mode: clamped, lineIndex: afterIdx };
+      }
+      newLineNum = prevNum + Math.max(1, Math.min(5, Math.floor(gap / 2)));
+    } else if (prevNum !== null) {
+      newLineNum = prevNum + 5;
+    }
+  }
+
+  const lineStr = newLineNum !== null ? `${newLineNum} PHYSMODE ${clamped}` : `PHYSMODE ${clamped}`;
+  const insertIdx = afterIdx + 1;
+  lines.splice(insertIdx, 0, lineStr);
+  return { text: lines.join('\n'), mode: clamped, lineIndex: insertIdx };
 }
