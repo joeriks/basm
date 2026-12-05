@@ -179,6 +179,10 @@ export function clearGfx(color: i32): void {
   vm.gfx.clear(color);
 }
 
+export function getPhysActiveCount(): i32 {
+  return vm.phys.getActiveCount();
+}
+
 export function exportProgramSource(): i32 {
   outByteLen = 0;
   const src = vm.exportProgramSource();

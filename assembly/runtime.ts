@@ -154,6 +154,7 @@ import {
 import { formatPrintUsing } from "./print_using";
 import { VfsManager } from "./vfs";
 import { GfxBuffer } from "./gfx";
+import { Physics2D } from "./physics";
 import {
   ensureNumArray,
   ensureStrArray,
@@ -317,6 +318,7 @@ export class BasicVM {
   keyQueue: Array<i32>;
   lastHotReloadChangedLines: i32;
   gfx: GfxBuffer;
+  phys: Physics2D;
 
   constructor() {
     this.program = new Array<ProgramLine>();
@@ -380,6 +382,7 @@ export class BasicVM {
     this.keyQueue = new Array<i32>();
     this.lastHotReloadChangedLines = 0;
     this.gfx = new GfxBuffer();
+    this.phys = new Physics2D();
   }
 
   init(): void {
@@ -397,6 +400,7 @@ export class BasicVM {
     this.keyQueue = new Array<i32>();
     this.lastHotReloadChangedLines = 0;
     this.gfx.reset();
+    this.phys.reset();
     this.status = STATUS_IDLE;
   }
 
@@ -563,6 +567,7 @@ export class BasicVM {
     this.keyQueue = new Array<i32>();
     this.vt05HomePending = false;
     this.gfx.reset();
+    this.phys.reset();
   }
 
   flushPendingVt05Home(): void {
@@ -1746,6 +1751,18 @@ export class BasicVM {
       if ((name == "TIME" || name == "TIM") && this.curExprTok().kind != TK_LPAREN) {
         return Value.fromNum(Math.floor(hostTimeMs() / 1000.0) % 86400.0);
       }
+      if (name == "RAYX" && this.curExprTok().kind != TK_LPAREN && !this.numScalars.has(name)) {
+        return Value.fromNum(this.phys.lastRayX);
+      }
+      if (name == "RAYY" && this.curExprTok().kind != TK_LPAREN && !this.numScalars.has(name)) {
+        return Value.fromNum(this.phys.lastRayY);
+      }
+      if (name == "RAYDIST" && this.curExprTok().kind != TK_LPAREN && !this.numScalars.has(name)) {
+        return Value.fromNum(this.phys.lastRayDist);
+      }
+      if (name == "PHYSCOUNT" && this.curExprTok().kind != TK_LPAREN && !this.numScalars.has(name)) {
+        return Value.fromNum(<f64>this.phys.getActiveCount());
+      }
       if (name == "TIME$" || name == "CLK$") {
         if (this.curExprTok().kind == TK_LPAREN) {
           this.exprPos++;
@@ -1906,6 +1923,49 @@ export class BasicVM {
     if (name == "PEEK") return Value.fromNum(0.0);
     if (name == "POINT" && !this.numArrays.has("POINT")) {
       return Value.fromNum(<f64>this.gfx.getPixel(<i32>Math.trunc(a0), <i32>Math.trunc(a1)));
+    }
+    if (name == "PHYSX" && !this.numArrays.has("PHYSX")) {
+      return Value.fromNum(this.phys.getX(<i32>Math.trunc(a0)));
+    }
+    if (name == "PHYSY" && !this.numArrays.has("PHYSY")) {
+      return Value.fromNum(this.phys.getY(<i32>Math.trunc(a0)));
+    }
+    if (name == "PHYSVX" && !this.numArrays.has("PHYSVX")) {
+      return Value.fromNum(this.phys.getVx(<i32>Math.trunc(a0)));
+    }
+    if (name == "PHYSVY" && !this.numArrays.has("PHYSVY")) {
+      return Value.fromNum(this.phys.getVy(<i32>Math.trunc(a0)));
+    }
+    if (name == "PHYSGND" && !this.numArrays.has("PHYSGND")) {
+      return Value.fromNum(this.phys.isGrounded(<i32>Math.trunc(a0)) ? -1.0 : 0.0);
+    }
+    if (name == "PHYSTAG" && !this.numArrays.has("PHYSTAG")) {
+      return Value.fromNum(<f64>this.phys.getTag(<i32>Math.trunc(a0)));
+    }
+    if (name == "PHYSCOUNT" && !this.numArrays.has("PHYSCOUNT")) {
+      return Value.fromNum(<f64>this.phys.getActiveCount());
+    }
+    if (name == "PHYSHIT" && !this.numArrays.has("PHYSHIT")) {
+      if (args.length >= 2) {
+        return Value.fromNum(
+          this.phys.didHitPair(<i32>Math.trunc(a0), <i32>Math.trunc(a1)) ? -1.0 : 0.0
+        );
+      }
+      return Value.fromNum(<f64>this.phys.getLastHit(<i32>Math.trunc(a0)));
+    }
+    if (name == "PHYSRAY" && !this.numArrays.has("PHYSRAY")) {
+      const rx1 = args.length >= 3 ? args[2].num : a0;
+      const ry1 = args.length >= 4 ? args[3].num : a1;
+      return Value.fromNum(<f64>this.phys.raycast(a0, a1, rx1, ry1));
+    }
+    if (name == "RAYX" && !this.numArrays.has("RAYX")) {
+      return Value.fromNum(this.phys.lastRayX);
+    }
+    if (name == "RAYY" && !this.numArrays.has("RAYY")) {
+      return Value.fromNum(this.phys.lastRayY);
+    }
+    if (name == "RAYDIST" && !this.numArrays.has("RAYDIST")) {
+      return Value.fromNum(this.phys.lastRayDist);
     }
     if (name == "FRE") return Value.fromNum(65536.0);
     if (name == "TIME" || name == "TIM") return Value.fromNum(Math.floor(hostTimeMs() / 1000.0) % 86400.0);
@@ -2673,8 +2733,11 @@ export class BasicVM {
       return;
     }
 
-    // 320x200 bit-graphics console commands (only when NOT an assignment)
+    // 320x200 bit-graphics console & 2D physics commands (only when NOT an assignment)
     if (t0.kind == TK_IDENT && this.tryExecGfxStatement(toks, start, end, lineIdx)) {
+      return;
+    }
+    if (t0.kind == TK_IDENT && this.tryExecPhysStatement(toks, start, end, lineIdx)) {
       return;
     }
 
@@ -2842,6 +2905,302 @@ export class BasicVM {
       this.gfx.dirty = true;
       this.sleepMs = ms;
       this.status = STATUS_SLEEPING;
+      return true;
+    }
+    if (cmd == "CAMERA") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      const cx = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const cy = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      this.gfx.setCamera(cx, cy);
+      return true;
+    }
+    if (cmd == "CLIP") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 4);
+      if (args.length < 4) {
+        this.gfx.resetClip();
+      } else {
+        this.gfx.setClip(
+          <i32>Math.trunc(args[0].num),
+          <i32>Math.trunc(args[1].num),
+          <i32>Math.trunc(args[2].num),
+          <i32>Math.trunc(args[3].num)
+        );
+      }
+      return true;
+    }
+    if (cmd == "ELLIPSE" || cmd == "FELLIPSE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 5);
+      const cx = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const cy = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const rx = args.length >= 3 ? <i32>Math.trunc(args[2].num) : 0;
+      const ry = args.length >= 4 ? <i32>Math.trunc(args[3].num) : rx;
+      const c = args.length >= 5 ? <i32>Math.trunc(args[4].num) : this.gfx.fgColor;
+      if (cmd == "FELLIPSE") this.gfx.fillEllipse(cx, cy, rx, ry, c);
+      else this.gfx.ellipse(cx, cy, rx, ry, c);
+      return true;
+    }
+    if (cmd == "ROTPOLY") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 7);
+      const cx = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const cy = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const r = args.length >= 3 ? args[2].num : 10.0;
+      const sides = args.length >= 4 ? <i32>Math.trunc(args[3].num) : 3;
+      const ang = args.length >= 5 ? args[4].num : 0.0;
+      const c = args.length >= 6 ? <i32>Math.trunc(args[5].num) : this.gfx.fgColor;
+      const filled = args.length >= 7 ? args[6].num != 0.0 : false;
+      this.gfx.rotPoly(cx, cy, r, sides, ang, c, filled);
+      return true;
+    }
+    if (cmd == "FLOOD") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 3);
+      const x = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const y = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const c = args.length >= 3 ? <i32>Math.trunc(args[2].num) : this.gfx.fgColor;
+      this.gfx.floodFill(x, y, c);
+      return true;
+    }
+    if (cmd == "GSCROLL") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 3);
+      const dx = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const dy = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const fc = args.length >= 3 ? <i32>Math.trunc(args[2].num) : this.gfx.bgColor;
+      this.gfx.scroll(dx, dy, fc);
+      return true;
+    }
+    if (cmd == "GRAD") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 4);
+      const y0 = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const y1 = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 199;
+      const c1 = args.length >= 3 ? <i32>Math.trunc(args[2].num) : 1;
+      const c2 = args.length >= 4 ? <i32>Math.trunc(args[3].num) : 0;
+      this.gfx.grad(y0, y1, c1, c2);
+      return true;
+    }
+    if (cmd == "SPRDEF") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 4);
+      const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const w = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 8;
+      const h = args.length >= 3 ? <i32>Math.trunc(args[2].num) : 8;
+      const data = args.length >= 4 ? (args[3].isStr ? args[3].str : "") : "";
+      this.gfx.defineSprite(id, w, h, data);
+      return true;
+    }
+    if (cmd == "SPRROW") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 3);
+      const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const row = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const rowStr = args.length >= 3 ? (args[2].isStr ? args[2].str : "") : "";
+      this.gfx.defineSpriteRow(id, row, rowStr);
+      return true;
+    }
+    if (cmd == "SPRPIX") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 4);
+      const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const x = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const y = args.length >= 3 ? <i32>Math.trunc(args[2].num) : 0;
+      const c = args.length >= 4 ? <i32>Math.trunc(args[3].num) : -1;
+      this.gfx.setSpritePixel(id, x, y, c);
+      return true;
+    }
+    if (cmd == "SPRITE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 7);
+      const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const x = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const y = args.length >= 3 ? <i32>Math.trunc(args[2].num) : 0;
+      const sc = args.length >= 4 ? <i32>Math.trunc(args[3].num) : 1;
+      const fx = args.length >= 5 ? args[4].num != 0.0 : false;
+      const fy = args.length >= 6 ? args[5].num != 0.0 : false;
+      const ang = args.length >= 7 ? args[6].num : 0.0;
+      this.gfx.drawSprite(id, x, y, sc, fx, fy, ang);
+      return true;
+    }
+    if (cmd == "PARTICLE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 8);
+      const x = args.length >= 1 ? args[0].num : 0.0;
+      const y = args.length >= 2 ? args[1].num : 0.0;
+      const vx = args.length >= 3 ? args[2].num : 0.0;
+      const vy = args.length >= 4 ? args[3].num : 0.0;
+      const life = args.length >= 5 ? args[4].num : 20.0;
+      const col = args.length >= 6 ? <i32>Math.trunc(args[5].num) : this.gfx.fgColor;
+      const sz = args.length >= 7 ? <i32>Math.trunc(args[6].num) : 1;
+      const grav = args.length >= 8 ? args[7].num : 0.0;
+      this.gfx.spawnParticle(x, y, vx, vy, life, col, col, sz, grav);
+      return true;
+    }
+    if (cmd == "PBURST") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 8);
+      const x = args.length >= 1 ? args[0].num : 160.0;
+      const y = args.length >= 2 ? args[1].num : 100.0;
+      const count = args.length >= 3 ? <i32>Math.trunc(args[2].num) : 16;
+      const spd = args.length >= 4 ? args[3].num : 2.5;
+      const life = args.length >= 5 ? args[4].num : 20.0;
+      const c1 = args.length >= 6 ? <i32>Math.trunc(args[5].num) : 10;
+      const c2 = args.length >= 7 ? <i32>Math.trunc(args[6].num) : 8;
+      const grav = args.length >= 8 ? args[7].num : 0.12;
+      this.gfx.spawnBurst(x, y, count, spd, life, c1, c2, grav);
+      return true;
+    }
+    if (cmd == "PSTEP") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 1);
+      const dt = args.length >= 1 ? args[0].num : 1.0;
+      this.gfx.stepParticles(dt);
+      return true;
+    }
+    if (cmd == "PDRAW") {
+      this.gfx.drawParticles();
+      return true;
+    }
+    if (cmd == "PCLEAR") {
+      this.gfx.clearParticles();
+      return true;
+    }
+    return false;
+  }
+
+  tryExecPhysStatement(toks: Array<Token>, start: i32, end: i32, lineIdx: i32): bool {
+    if (this.looksLikeGfxAssignment(toks, start, end)) return false;
+    const cmd = toks[start].text;
+    const p = start + 1;
+
+    if (cmd == "PHYSINIT") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      const gx = args.length >= 1 ? args[0].num : 0.0;
+      const gy = args.length >= 2 ? args[1].num : 420.0;
+      this.phys.reset(gx, gy);
+      return true;
+    }
+    if (cmd == "PHYSGRAV") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      const gx = args.length >= 1 ? args[0].num : 0.0;
+      const gy = args.length >= 2 ? args[1].num : 0.0;
+      this.phys.setGravity(gx, gy);
+      return true;
+    }
+    if (cmd == "PHYSBOUNDS") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 5);
+      if (args.length == 1 && args[0].num == 0.0) {
+        this.phys.setBounds(false, 0.0, 0.0, 320.0, 200.0, 0.7);
+      } else {
+        const x0 = args.length >= 1 ? args[0].num : 0.0;
+        const y0 = args.length >= 2 ? args[1].num : 0.0;
+        const x1 = args.length >= 3 ? args[2].num : 320.0;
+        const y1 = args.length >= 4 ? args[3].num : 200.0;
+        const b = args.length >= 5 ? args[4].num : 0.7;
+        this.phys.setBounds(true, x0, y0, x1, y1, b);
+      }
+      return true;
+    }
+    if (cmd == "PHYSBALL") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 8);
+      const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const x = args.length >= 2 ? args[1].num : 160.0;
+      const y = args.length >= 3 ? args[2].num : 100.0;
+      const r = args.length >= 4 ? args[3].num : 8.0;
+      const mass = args.length >= 5 ? args[4].num : 1.0;
+      const col = args.length >= 6 ? <i32>Math.trunc(args[5].num) : 10;
+      const bounce = args.length >= 7 ? args[6].num : 0.7;
+      const fric = args.length >= 8 ? args[7].num : 0.2;
+      this.phys.setBall(id, x, y, r, mass, col, bounce, fric);
+      return true;
+    }
+    if (cmd == "PHYSBOX") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 9);
+      const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const x = args.length >= 2 ? args[1].num : 160.0;
+      const y = args.length >= 3 ? args[2].num : 100.0;
+      const w = args.length >= 4 ? args[3].num : 20.0;
+      const h = args.length >= 5 ? args[4].num : 20.0;
+      const mass = args.length >= 6 ? args[5].num : 0.0;
+      const col = args.length >= 7 ? <i32>Math.trunc(args[6].num) : 6;
+      const bounce = args.length >= 8 ? args[7].num : 0.5;
+      const fric = args.length >= 9 ? args[8].num : 0.3;
+      this.phys.setBox(id, x, y, w, h, mass, col, bounce, fric);
+      return true;
+    }
+    if (cmd == "PHYSENABLE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const on = args.length >= 2 ? args[1].num != 0.0 : true;
+      this.phys.setEnabled(id, on);
+      return true;
+    }
+    if (cmd == "PHYSDEL") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 1);
+      if (args.length >= 1) this.phys.deleteBody(<i32>Math.trunc(args[0].num));
+      return true;
+    }
+    if (cmd == "PHYSPOS") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 3);
+      if (args.length >= 3) {
+        this.phys.setPos(<i32>Math.trunc(args[0].num), args[1].num, args[2].num);
+      }
+      return true;
+    }
+    if (cmd == "PHYSVEL") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 3);
+      if (args.length >= 3) {
+        this.phys.setVel(<i32>Math.trunc(args[0].num), args[1].num, args[2].num);
+      }
+      return true;
+    }
+    if (cmd == "PHYSFORCE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 3);
+      if (args.length >= 3) {
+        this.phys.addForce(<i32>Math.trunc(args[0].num), args[1].num, args[2].num);
+      }
+      return true;
+    }
+    if (cmd == "PHYSIMP") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 3);
+      if (args.length >= 3) {
+        this.phys.applyImpulse(<i32>Math.trunc(args[0].num), args[1].num, args[2].num);
+      }
+      return true;
+    }
+    if (cmd == "PHYSPROP") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 5);
+      const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const bounce = args.length >= 2 ? args[1].num : 0.7;
+      const fric = args.length >= 3 ? args[2].num : 0.2;
+      const drag = args.length >= 4 ? args[3].num : 0.005;
+      const tag = args.length >= 5 ? <i32>Math.trunc(args[4].num) : 0;
+      this.phys.setProps(id, bounce, fric, drag, tag);
+      return true;
+    }
+    if (cmd == "PHYSSPRING") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 6);
+      const sid = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const a = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const b = args.length >= 3 ? <i32>Math.trunc(args[2].num) : 1;
+      const rest = args.length >= 4 ? args[3].num : 30.0;
+      const k = args.length >= 5 ? args[4].num : 40.0;
+      const damp = args.length >= 6 ? args[5].num : 2.0;
+      this.phys.setSpring(sid, a, b, rest, k, damp);
+      return true;
+    }
+    if (cmd == "PHYSANCHOR") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 7);
+      const sid = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const a = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const ax = args.length >= 3 ? args[2].num : 160.0;
+      const ay = args.length >= 4 ? args[3].num : 40.0;
+      const rest = args.length >= 5 ? args[4].num : 40.0;
+      const k = args.length >= 6 ? args[5].num : 40.0;
+      const damp = args.length >= 7 ? args[6].num : 2.0;
+      this.phys.setAnchorSpring(sid, a, ax, ay, rest, k, damp);
+      return true;
+    }
+    if (cmd == "PHYSSTEP") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      const dt = args.length >= 1 ? args[0].num : 0.033;
+      const substeps = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 4;
+      this.phys.step(dt, substeps);
+      return true;
+    }
+    if (cmd == "PHYSDRAW") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 1);
+      const outline = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 7;
+      this.phys.drawAll(this.gfx, outline);
       return true;
     }
     return false;

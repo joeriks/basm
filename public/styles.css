@@ -449,6 +449,15 @@ body:-webkit-full-screen,
   color: var(--fg-dim);
 }
 
+.console-draw-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  user-select: none;
+}
+
 .console-screen-wrap {
   position: relative;
   width: 100%;
@@ -463,12 +472,28 @@ body:-webkit-full-screen,
   flex-shrink: 0;
 }
 
+.console-screen-wrap.draw-mode {
+  cursor: crosshair;
+  border-color: var(--accent);
+}
+
 .gfx-canvas {
   display: block;
   width: 100%;
   height: 100%;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+}
+
+.gfx-overlay-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  z-index: 4;
 }
 
 .console-palette {
@@ -498,11 +523,122 @@ body:-webkit-full-screen,
   color: var(--fg);
 }
 
+.console-swatch.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
 .console-swatch-dot {
   width: 10px;
   height: 10px;
   border-radius: 2px;
   border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.console-objects-wrap {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-panel);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.console-objects-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--ui-font);
+  font-size: 11px;
+  color: var(--fg-dim);
+}
+
+.console-objects-title {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.console-objects-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.btn-mini {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
+.console-objects-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 82px;
+  overflow-y: auto;
+}
+
+.console-objects-empty {
+  font-family: var(--ui-font);
+  font-size: 11px;
+  color: var(--fg-dim);
+  opacity: 0.8;
+}
+
+.console-obj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-family: var(--term-font);
+  font-size: 11px;
+  color: var(--fg);
+}
+
+.console-obj-chip.is-off {
+  opacity: 0.55;
+}
+
+.console-obj-chip.is-off .console-obj-label {
+  text-decoration: line-through;
+}
+
+.console-obj-label {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.console-obj-toggle,
+.console-obj-del {
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--fg-dim);
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.console-obj-toggle.on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.console-obj-del:hover {
+  color: var(--danger);
+  border-color: var(--danger);
 }
 
 .console-cheatsheet {
@@ -1019,6 +1155,12 @@ body:-webkit-full-screen,
   color: var(--bg);
   box-shadow: var(--fg-glow);
   animation: blink-cursor 1s steps(1, end) infinite;
+}
+
+.term-editor-sel {
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--fg);
+  border-radius: 2px;
 }
 
 .terminal-editor:not(:focus-within) .term-editor-cursor {

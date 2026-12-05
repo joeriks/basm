@@ -19,6 +19,11 @@ const EXAMPLE_META = {
     description: '320×200 bit-grafik konsoldemo: rymdflygning, planet, stjärnor och kristaller',
     dialect: 'BASIC-WASM (GFX 320×200)',
   },
+  'fysikdemo.bas': {
+    title: 'FYSIKDEMO',
+    description: 'Interaktiv 2D-fysik och avancerad grafik: tyngdkraft, studsar, fjädrar, sprites och partiklar',
+    dialect: 'BASIC-WASM (GFX+PHYS 320×200)',
+  },
 };
 
 function cleanStaleBasFiles(dir, keepSet) {

@@ -27,6 +27,15 @@ import {
   EDITOR_HOT_RELOAD_DEBOUNCE_MS,
   shouldAutoRunOnHotReload,
 } from '../public/terminal_editor.js';
+import {
+  DEFAULT_PHYSICS_SCENE_STARTER,
+  parsePhysicsObjectsFromCode,
+  allocateNextPhysicsId,
+  insertPhysicsObjectIntoCode,
+  togglePhysicsObjectInCode,
+  setAllPhysicsObjectsEnabled,
+  removePhysicsObjectFromCode,
+} from '../public/scene_sync.js';
 
 test('Arithmetic, precedence, scientific notation, and relational operators', async () => {
   const vm = await WasmBasicHarness.create();
@@ -770,7 +779,7 @@ test('Classic 1975 library and custom examples library have separate manifests a
   assert.equal(fs.existsSync('public/games/bilspel.bas'), false);
   assert.equal(classicManifest.every((e) => e.library === 'classic' && e.path === `./games/${e.filename}`), true);
 
-  assert.ok(examplesManifest.length >= 3);
+  assert.ok(examplesManifest.length >= 4);
   const bilspel = examplesManifest.find((e) => e.id === 'bilspel');
   assert.ok(bilspel);
   assert.equal(bilspel.library, 'examples');
@@ -788,6 +797,12 @@ test('Classic 1975 library and custom examples library have separate manifests a
   assert.equal(konsoldemo.library, 'examples');
   assert.equal(konsoldemo.path, './examples/konsoldemo.bas');
   assert.equal(fs.existsSync('public/examples/konsoldemo.bas'), true);
+
+  const fysikdemo = examplesManifest.find((e) => e.id === 'fysikdemo');
+  assert.ok(fysikdemo);
+  assert.equal(fysikdemo.library, 'examples');
+  assert.equal(fysikdemo.path, './examples/fysikdemo.bas');
+  assert.equal(fs.existsSync('public/examples/fysikdemo.bas'), true);
 
   const acBil = getAutocompleteSuggestions('OLD B', [...classicManifest, ...examplesManifest]);
   const bilHit = acBil.find((s) => s.label === 'BILSPEL');
@@ -1292,4 +1307,242 @@ test('KONSOLDEMO (examples/konsoldemo.bas) draws 320x200 scene, handles keys, an
   assert.equal(st, STATUS.HALTED);
   assert.equal(vm.exports.isGfxActive(), 1);
   assert.match(out, /TACK FOR ATT DU SPELADE KONSOLDEMO!/);
+});
+
+test('WASM advanced 2D graphics: CAMERA, CLIP, ELLIPSE, ROTPOLY, FLOOD, GSCROLL, GRAD, sprites, and particles', async () => {
+  const vm = await WasmBasicHarness.create();
+  const program = [
+    '10 GCLS 0',
+    '20 CAMERA 10, 5',
+    '30 CLIP 20, 20, 40, 40',
+    '40 FRECT 25, 20, 12, 12, 10', // maps to screen (15,15) -> clipped at x<20 and y<20, visible at (22,22)
+    '50 PSET 15, 25, 8', // maps to screen (5,20) -> clipped out!
+    '60 CLIP',
+    '70 CAMERA 0, 0',
+    '80 ELLIPSE 100, 60, 20, 10, 12',
+    '90 FELLIPSE 100, 60, 10, 5, 8',
+    '100 ROTPOLY 160, 60, 14, 5, 0.4, 11, 1',
+    '110 RECT 195, 45, 20, 20, 7',
+    '120 FLOOD 205, 55, 9',
+    '130 GRAD 140, 159, 1, 2',
+    '140 SPRDEF 1, 4, 4, "8888/8..8/8..8/8888"',
+    '145 SPRPIX 1, 1, 1, 10',
+    '150 SPRITE 1, 250, 40, 2, 0, 0, 0',
+    '155 SPRITE 1, 270, 40, 2, 1, 0, 0.5',
+    '160 PARTICLE 150, 100, 4, 0, 10, 14, 2, 0',
+    '165 PSTEP 1',
+    '170 PDRAW',
+    '175 PBURST 220, 120, 6, 2, 8, 10, 8, 0.1',
+    '180 PSTEP 1: PDRAW: PCLEAR',
+    '190 PRINT POINT(22,22);POINT(5,20);POINT(100,60);POINT(205,55);POINT(252,42)',
+    '200 GSCROLL 2, 0, 0',
+    '210 PRINT POINT(24,22)',
+    '220 END',
+  ].join('\n');
+
+  const res = vm.runProgram(program);
+  assert.equal(res.status, STATUS.HALTED);
+  assert.equal(vm.exports.isGfxActive(), 1);
+  assert.match(res.output, /10\s+-?\d*|0\s+8\s+9\s+10/);
+  const nums = res.output.trim().split(/\s+/).map(Number);
+  assert.equal(nums[0], 10); // FRECT visible inside clip
+  assert.equal(nums[1], 0);  // PSET outside clip stayed background 0
+  assert.equal(nums[2], 8);  // FELLIPSE center
+  assert.equal(nums[3], 9);  // FLOOD interior
+  assert.equal(nums[4], 10); // SPRPIX(1,1) scaled x2 at (250+2, 40+2)
+  assert.equal(nums[5], 10); // GSCROLL shifted (22,22) right by 2 to (24,22)
+});
+
+test('WASM 2D physics engine: gravity, bounce, collisions, springs, raycast, enable/disable, and hot-reload', async () => {
+  const vm = await WasmBasicHarness.create();
+  const program = [
+    '10 GCLS 0',
+    '20 PHYSINIT 0, 500',
+    '30 PHYSBOUNDS 0, 0, 320, 190, 0.8',
+    '40 PHYSBOX 0, 160, 180, 200, 12, 0, 4, 0.6, 0.2',
+    '50 PHYSBALL 1, 160, 60, 8, 1, 10, 0.85, 0.1',
+    '60 PHYSBALL 2, 160, 120, 8, 1, 12, 0.85, 0.1',
+    '70 PHYSPROP 1, 0.85, 0.1, 0.002, 77',
+    '80 PHYSANCHOR 0, 2, 160, 80, 35, 90, 2',
+    '90 FOR F=1 TO 45',
+    '100   PHYSSTEP 0.033, 4',
+    '110   IF PHYSHIT(1, 2) THEN H=H+1',
+    '120 NEXT F',
+    '130 R=PHYSRAY(40, 180, 280, 180)',
+    '140 PHYSDRAW 7',
+    '150 PRINT INT(PHYSX(1));INT(PHYSY(1));H>0;R;INT(RAYX);PHYSTAG(1);PHYSCOUNT',
+    '160 PHYSENABLE 2, 0',
+    '170 PRINT PHYSCOUNT;PHYSRAY(160, 10, 160, 175)>=0',
+    '180 VSYNC 20',
+    '190 PRINT 0',
+    '200 END',
+  ].join('\n');
+
+  vm.loadProgram(program);
+  let st = vm.exports.startRun(-1);
+  let out = vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(4000);
+    out += vm.drainOut();
+  }
+  assert.equal(st, STATUS.SLEEPING);
+  const nums = out.trim().split(/\s+/).map(Number);
+  assert.equal(nums[0], 160);
+  assert.ok(nums[1] > 70, 'Ball 1 should have fallen downward under gravity');
+  assert.equal(nums[2], -1, 'Ball 1 and Ball 2 should collide (H>0 -> -1)');
+  assert.equal(nums[3], 0, 'Horizontal ray at y=180 should hit static box 0');
+  assert.ok(Math.abs(nums[4] - 60) <= 2, 'Ray entry x should be at left edge of box (160 - 100 = 60)');
+  assert.equal(nums[5], 77, 'PHYSTAG preserved');
+  assert.equal(nums[6], 3, '3 active bodies before disabling #2');
+  assert.equal(nums[7], 2, '2 active bodies after PHYSENABLE 2, 0');
+  assert.deepEqual(vm.getGfxPixelRgba(160, 180), [0xab, 0x52, 0x36, 255]); // box 0 drawn in brown (#4)
+
+  // Verify live hot-reload preserves existing physics bodies without resetting them!
+  const hr = vm.hotReloadProgram(program.replace('190 PRINT 0', '190 PRINT INT(PHYSY(1))'));
+  assert.equal(hr.code, HOTRELOAD.PRESERVED);
+  st = vm.exports.contRun();
+  let afterOut = vm.drainOut();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(4000);
+    afterOut += vm.drainOut();
+  }
+  assert.equal(st, STATUS.HALTED);
+  const yAfter = Number(afterOut.trim().split(/\s+/).pop());
+  assert.ok(yAfter > 70, 'Physics body Y preserved across live hot-reload');
+});
+
+test('FYSIKDEMO (examples/fysikdemo.bas) simulates 2D physics, handles keys, and quits cleanly', async () => {
+  const vm = await WasmBasicHarness.create();
+  const src = fs.readFileSync('public/examples/fysikdemo.bas', 'utf8');
+  vm.loadProgram(src);
+
+  const keys = ['D', 'W', 'S', 'Q'];
+  let keyIdx = 0;
+  let st = vm.exports.startRun(-1);
+  let out = vm.drainOut();
+  let ops = 0;
+
+  while (ops < 120000) {
+    if (st === STATUS.RUNNING) {
+      st = vm.exports.step(2000);
+      ops += 2000;
+      out += vm.drainOut();
+    } else if (st === STATUS.SLEEPING) {
+      if (keyIdx < keys.length) {
+        vm.exports.pushKey(keys[keyIdx++].charCodeAt(0));
+      }
+      st = vm.exports.contRun();
+      out += vm.drainOut();
+    } else {
+      break;
+    }
+  }
+
+  assert.equal(st, STATUS.HALTED);
+  assert.equal(vm.exports.isGfxActive(), 1);
+  assert.match(out, /TACK FOR ATT DU SPELADE FYSIKDEMO!/);
+});
+
+test('TerminalCodeEditor supports multi-line selection, copy/cut/paste replacement, and clearAll()', () => {
+  const ed = new TerminalCodeEditor('10 PRINT "A"\n20 PRINT "B"\n30 END');
+  assert.equal(ed.hasSelection(), false);
+
+  // Select across lines 1..2 using Shift+ArrowDown and Shift+ArrowRight
+  ed.setCursor(0, 3);
+  ed.handleKey({ key: 'ArrowDown', shiftKey: true });
+  ed.handleKey({ key: 'ArrowRight', shiftKey: true });
+  ed.handleKey({ key: 'ArrowRight', shiftKey: true });
+  assert.equal(ed.hasSelection(), true);
+  assert.equal(ed.getSelectedText(), 'PRINT "A"\n20 PR');
+
+  const copyRes = ed.handleKey({ key: 'c', ctrlKey: true });
+  assert.equal(copyRes.action, 'copy');
+  assert.equal(copyRes.text, 'PRINT "A"\n20 PR');
+
+  // Typing or pasting replaces selected text
+  ed.insertText('LET X=1\n20 REM ');
+  assert.equal(ed.hasSelection(), false);
+  assert.equal(ed.getText(), '10 LET X=1\n20 REM INT "B"\n30 END');
+
+  // Ctrl+A + Cut empties selection cleanly
+  ed.handleKey({ key: 'a', ctrlKey: true });
+  assert.equal(ed.getSelectedText(), '10 LET X=1\n20 REM INT "B"\n30 END');
+  const cutRes = ed.handleKey({ key: 'x', ctrlKey: true });
+  assert.equal(cutRes.action, 'cut');
+  assert.equal(ed.getText(), '');
+
+  // clearAll clears buffer completely
+  ed.loadText('10 A=1\n20 END');
+  ed.clearAll();
+  assert.equal(ed.getText(), '');
+  assert.equal(ed.dirty, true);
+  assert.equal(ed.hasSelection(), false);
+});
+
+test('scene_sync parses, separates, inserts, edits, toggles ON/OFF, and removes 2D physics objects in code', () => {
+  let code = DEFAULT_PHYSICS_SCENE_STARTER;
+  const initial = parsePhysicsObjectsFromCode(code);
+  assert.equal(initial.length, 2);
+  assert.equal(initial[0].id, 0);
+  assert.equal(initial[1].id, 1);
+
+  // Draw a new box -> receives separate id=2 cleanly before the 500 render loop
+  const nextId = allocateNextPhysicsId(initial);
+  assert.equal(nextId, 2);
+  const ins = insertPhysicsObjectIntoCode(code, {
+    kind: 'box',
+    id: nextId,
+    x: 180,
+    y: 90,
+    w: 30,
+    h: 16,
+    mass: 1,
+    color: 12,
+  });
+  assert.equal(ins.id, 2);
+  assert.equal(ins.lineNum, 120);
+  code = ins.text;
+  const afterIns = parsePhysicsObjectsFromCode(code);
+  assert.equal(afterIns.length, 3);
+  assert.equal(afterIns[2].kind, 'box');
+  assert.equal(afterIns[2].x, 180);
+
+  // Toggle object #2 OFF then ON
+  const off = togglePhysicsObjectInCode(code, afterIns[2].lineIndex);
+  assert.equal(off.enabled, false);
+  assert.match(off.text, /120 REM \[OFF\] PHYSBOX 2,/);
+  const parsedOff = parsePhysicsObjectsFromCode(off.text);
+  assert.equal(parsedOff.length, 3);
+  assert.equal(parsedOff[2].enabled, false);
+  assert.equal(allocateNextPhysicsId(parsedOff), 3); // Disabled ID remains reserved!
+
+  const on = togglePhysicsObjectInCode(off.text, afterIns[2].lineIndex);
+  assert.equal(on.enabled, true);
+  assert.match(on.text, /120 PHYSBOX 2,/);
+
+  // Batch all OFF / all ON
+  const allOff = setAllPhysicsObjectsEnabled(on.text, false);
+  assert.equal(allOff.changed, 3);
+  assert.equal(parsePhysicsObjectsFromCode(allOff.text).every((o) => !o.enabled), true);
+  const allOn = setAllPhysicsObjectsEnabled(allOff.text, true);
+  assert.equal(allOn.changed, 3);
+  assert.equal(parsePhysicsObjectsFromCode(allOn.text).every((o) => o.enabled), true);
+
+  // Remove object #2
+  const removed = removePhysicsObjectFromCode(allOn.text, afterIns[2].lineIndex);
+  assert.equal(parsePhysicsObjectsFromCode(removed.text).length, 2);
+
+  // Drawing on empty code scaffolds physics loop automatically
+  const fromEmpty = insertPhysicsObjectIntoCode('', {
+    kind: 'ball',
+    x: 80,
+    y: 40,
+    r: 12,
+    mass: 1,
+    color: 8,
+  });
+  assert.equal(fromEmpty.id, 0);
+  assert.match(fromEmpty.text, /PHYSINIT/);
+  assert.match(fromEmpty.text, /PHYSSTEP/);
+  assert.equal(parsePhysicsObjectsFromCode(fromEmpty.text).length, 1);
 });

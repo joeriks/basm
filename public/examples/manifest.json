@@ -24,6 +24,18 @@
     "bytes": 2459
   },
   {
+    "id": "fysikdemo",
+    "filename": "fysikdemo.bas",
+    "library": "examples",
+    "path": "./examples/fysikdemo.bas",
+    "title": "FYSIKDEMO",
+    "description": "Interaktiv 2D-fysik och avancerad grafik: tyngdkraft, studsar, fjädrar, sprites och partiklar",
+    "page": null,
+    "dialect": "BASIC-WASM (GFX+PHYS 320×200)",
+    "lines": 41,
+    "bytes": 1731
+  },
+  {
     "id": "konsoldemo",
     "filename": "konsoldemo.bas",
     "library": "examples",

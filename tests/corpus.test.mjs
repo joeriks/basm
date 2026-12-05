@@ -28,7 +28,7 @@ function chooseInputForPrompt(gameId, tail, turn) {
     if (turn === 0) return '1,1';
     return 'HI';
   }
-  if (gameId === 'bilspel' || gameId === 'bilpov' || gameId === 'konsoldemo') {
+  if (gameId === 'bilspel' || gameId === 'bilpov' || gameId === 'konsoldemo' || gameId === 'fysikdemo') {
     return 'N';
   }
   if (gameId === 'hex') {

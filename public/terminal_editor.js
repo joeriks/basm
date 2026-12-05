@@ -80,6 +80,7 @@ export class TerminalCodeEditor {
     this.row = 0;
     this.col = 3;
     this.preferredCol = 3;
+    this.selAnchor = null;
     this.dirty = false;
     this.loadText(initialText);
   }
@@ -91,6 +92,7 @@ export class TerminalCodeEditor {
       this.row = 0;
       this.col = 3;
       this.preferredCol = 3;
+      this.selAnchor = null;
       this.dirty = false;
       return;
     }
@@ -102,7 +104,17 @@ export class TerminalCodeEditor {
     this.row = 0;
     this.col = 0;
     this.preferredCol = 0;
+    this.selAnchor = null;
     this.dirty = false;
+  }
+
+  clearAll() {
+    this.lines = [''];
+    this.row = 0;
+    this.col = 0;
+    this.preferredCol = 0;
+    this.selAnchor = null;
+    this.dirty = true;
   }
 
   getText() {
@@ -113,15 +125,90 @@ export class TerminalCodeEditor {
     return this.lines[this.row] ?? '';
   }
 
-  setCursor(row, col) {
+  hasSelection() {
+    if (!this.selAnchor) return false;
+    return this.selAnchor.row !== this.row || this.selAnchor.col !== this.col;
+  }
+
+  clearSelection() {
+    this.selAnchor = null;
+  }
+
+  getSelectionRange() {
+    if (!this.hasSelection()) return null;
+    const ar = Math.max(0, Math.min(this.lines.length - 1, this.selAnchor.row));
+    const ac = Math.max(0, Math.min((this.lines[ar] ?? '').length, this.selAnchor.col));
+    const br = this.row;
+    const bc = this.col;
+    if (ar < br || (ar === br && ac <= bc)) {
+      return { startRow: ar, startCol: ac, endRow: br, endCol: bc };
+    }
+    return { startRow: br, startCol: bc, endRow: ar, endCol: ac };
+  }
+
+  selectAll() {
+    this.selAnchor = { row: 0, col: 0 };
+    this.row = Math.max(0, this.lines.length - 1);
+    this.col = this.currentLine().length;
+    this.preferredCol = this.col;
+  }
+
+  getSelectedText() {
+    const rng = this.getSelectionRange();
+    if (!rng) return '';
+    if (rng.startRow === rng.endRow) {
+      return (this.lines[rng.startRow] ?? '').slice(rng.startCol, rng.endCol);
+    }
+    const parts = [(this.lines[rng.startRow] ?? '').slice(rng.startCol)];
+    for (let r = rng.startRow + 1; r < rng.endRow; r++) {
+      parts.push(this.lines[r] ?? '');
+    }
+    parts.push((this.lines[rng.endRow] ?? '').slice(0, rng.endCol));
+    return parts.join('\n');
+  }
+
+  deleteSelection() {
+    const rng = this.getSelectionRange();
+    if (!rng) {
+      this.selAnchor = null;
+      return false;
+    }
+    const startLine = this.lines[rng.startRow] ?? '';
+    const endLine = this.lines[rng.endRow] ?? '';
+    const merged = startLine.slice(0, rng.startCol) + endLine.slice(rng.endCol);
+    this.lines.splice(rng.startRow, rng.endRow - rng.startRow + 1, merged);
+    this.row = rng.startRow;
+    this.col = rng.startCol;
+    this.preferredCol = this.col;
+    this.selAnchor = null;
+    this.dirty = true;
+    return true;
+  }
+
+  privateBeginExtend(extend) {
+    if (extend) {
+      if (!this.selAnchor) {
+        this.selAnchor = { row: this.row, col: this.col };
+      }
+    } else {
+      this.selAnchor = null;
+    }
+  }
+
+  setCursor(row, col, extend = false) {
+    this.privateBeginExtend(extend);
     const maxRow = Math.max(0, this.lines.length - 1);
     this.row = Math.max(0, Math.min(maxRow, Number(row) || 0));
     const maxCol = this.currentLine().length;
     this.col = Math.max(0, Math.min(maxCol, Number(col) || 0));
     this.preferredCol = this.col;
+    if (extend && this.selAnchor && this.selAnchor.row === this.row && this.selAnchor.col === this.col) {
+      this.selAnchor = null;
+    }
   }
 
-  moveUp() {
+  moveUp(extend = false) {
+    this.privateBeginExtend(extend);
     if (this.row > 0) {
       this.row--;
       this.col = Math.min(this.preferredCol, this.currentLine().length);
@@ -131,7 +218,8 @@ export class TerminalCodeEditor {
     }
   }
 
-  moveDown() {
+  moveDown(extend = false) {
+    this.privateBeginExtend(extend);
     if (this.row < this.lines.length - 1) {
       this.row++;
       this.col = Math.min(this.preferredCol, this.currentLine().length);
@@ -141,7 +229,16 @@ export class TerminalCodeEditor {
     }
   }
 
-  moveLeft() {
+  moveLeft(extend = false) {
+    if (!extend && this.hasSelection()) {
+      const rng = this.getSelectionRange();
+      this.row = rng.startRow;
+      this.col = rng.startCol;
+      this.preferredCol = this.col;
+      this.selAnchor = null;
+      return;
+    }
+    this.privateBeginExtend(extend);
     if (this.col > 0) {
       this.col--;
     } else if (this.row > 0) {
@@ -151,7 +248,16 @@ export class TerminalCodeEditor {
     this.preferredCol = this.col;
   }
 
-  moveRight() {
+  moveRight(extend = false) {
+    if (!extend && this.hasSelection()) {
+      const rng = this.getSelectionRange();
+      this.row = rng.endRow;
+      this.col = rng.endCol;
+      this.preferredCol = this.col;
+      this.selAnchor = null;
+      return;
+    }
+    this.privateBeginExtend(extend);
     const len = this.currentLine().length;
     if (this.col < len) {
       this.col++;
@@ -162,23 +268,27 @@ export class TerminalCodeEditor {
     this.preferredCol = this.col;
   }
 
-  moveHome() {
+  moveHome(extend = false) {
+    this.privateBeginExtend(extend);
     this.col = 0;
     this.preferredCol = 0;
   }
 
-  moveEnd() {
+  moveEnd(extend = false) {
+    this.privateBeginExtend(extend);
     this.col = this.currentLine().length;
     this.preferredCol = this.col;
   }
 
-  pageUp(pageRows = 15) {
+  pageUp(pageRows = 15, extend = false) {
+    this.privateBeginExtend(extend);
     const step = Math.max(1, Number(pageRows) || 15);
     this.row = Math.max(0, this.row - step);
     this.col = Math.min(this.preferredCol, this.currentLine().length);
   }
 
-  pageDown(pageRows = 15) {
+  pageDown(pageRows = 15, extend = false) {
+    this.privateBeginExtend(extend);
     const step = Math.max(1, Number(pageRows) || 15);
     this.row = Math.min(this.lines.length - 1, this.row + step);
     this.col = Math.min(this.preferredCol, this.currentLine().length);
@@ -187,6 +297,8 @@ export class TerminalCodeEditor {
   insertChar(ch) {
     const s = String(ch || '');
     if (!s) return;
+    if (this.hasSelection()) this.deleteSelection();
+    else this.selAnchor = null;
     const line = this.currentLine();
     this.lines[this.row] = line.slice(0, this.col) + s + line.slice(this.col);
     this.col += s.length;
@@ -197,6 +309,8 @@ export class TerminalCodeEditor {
   insertText(str) {
     const normalized = String(str || '').replace(/\r\n?/g, '\n');
     if (!normalized) return;
+    if (this.hasSelection()) this.deleteSelection();
+    else this.selAnchor = null;
     const parts = normalized.split('\n');
     const line = this.currentLine();
     const before = line.slice(0, this.col);
@@ -221,6 +335,8 @@ export class TerminalCodeEditor {
   }
 
   insertNewLine() {
+    if (this.hasSelection()) this.deleteSelection();
+    else this.selAnchor = null;
     const line = this.currentLine();
     const before = line.slice(0, this.col);
     const after = line.slice(this.col);
@@ -242,12 +358,18 @@ export class TerminalCodeEditor {
   }
 
   insertLineBelow() {
+    this.selAnchor = null;
     this.col = this.currentLine().length;
     this.preferredCol = this.col;
     this.insertNewLine();
   }
 
   backspace() {
+    if (this.hasSelection()) {
+      this.deleteSelection();
+      return;
+    }
+    this.selAnchor = null;
     if (this.col > 0) {
       const line = this.currentLine();
       this.lines[this.row] = line.slice(0, this.col - 1) + line.slice(this.col);
@@ -269,6 +391,11 @@ export class TerminalCodeEditor {
   }
 
   deleteForward() {
+    if (this.hasSelection()) {
+      this.deleteSelection();
+      return;
+    }
+    this.selAnchor = null;
     const line = this.currentLine();
     if (this.col < line.length) {
       this.lines[this.row] = line.slice(0, this.col) + line.slice(this.col + 1);
@@ -286,6 +413,7 @@ export class TerminalCodeEditor {
   }
 
   deleteLine() {
+    this.selAnchor = null;
     if (this.lines.length <= 1) {
       this.lines = [''];
       this.row = 0;
@@ -301,9 +429,35 @@ export class TerminalCodeEditor {
     this.dirty = true;
   }
 
-  handleKey({ key, ctrlKey = false, altKey = false, metaKey = false, pageRows = 15 }) {
-    if (ctrlKey && !altKey && !metaKey) {
+  handleKey({
+    key,
+    shiftKey = false,
+    ctrlKey = false,
+    altKey = false,
+    metaKey = false,
+    pageRows = 15,
+  }) {
+    if ((ctrlKey || metaKey) && !altKey) {
       const k = String(key || '').toLowerCase();
+      if (k === 'a') {
+        this.selectAll();
+        return { handled: true, action: 'select' };
+      }
+      if (k === 'c') {
+        const text = this.hasSelection() ? this.getSelectedText() : this.currentLine();
+        return { handled: true, action: 'copy', text };
+      }
+      if (k === 'x') {
+        let text = '';
+        if (this.hasSelection()) {
+          text = this.getSelectedText();
+          this.deleteSelection();
+        } else {
+          text = this.currentLine();
+          this.deleteLine();
+        }
+        return { handled: true, action: 'cut', text };
+      }
       if (k === 's') return { handled: true, action: 'save' };
       if (k === 'd') {
         this.deleteLine();
@@ -319,28 +473,28 @@ export class TerminalCodeEditor {
 
     switch (key) {
       case 'ArrowUp':
-        this.moveUp();
+        this.moveUp(shiftKey);
         return { handled: true, action: 'move' };
       case 'ArrowDown':
-        this.moveDown();
+        this.moveDown(shiftKey);
         return { handled: true, action: 'move' };
       case 'ArrowLeft':
-        this.moveLeft();
+        this.moveLeft(shiftKey);
         return { handled: true, action: 'move' };
       case 'ArrowRight':
-        this.moveRight();
+        this.moveRight(shiftKey);
         return { handled: true, action: 'move' };
       case 'Home':
-        this.moveHome();
+        this.moveHome(shiftKey);
         return { handled: true, action: 'move' };
       case 'End':
-        this.moveEnd();
+        this.moveEnd(shiftKey);
         return { handled: true, action: 'move' };
       case 'PageUp':
-        this.pageUp(pageRows);
+        this.pageUp(pageRows, shiftKey);
         return { handled: true, action: 'move' };
       case 'PageDown':
-        this.pageDown(pageRows);
+        this.pageDown(pageRows, shiftKey);
         return { handled: true, action: 'move' };
       case 'Enter':
         this.insertNewLine();
@@ -357,6 +511,10 @@ export class TerminalCodeEditor {
       case 'F5':
         return { handled: true, action: 'run' };
       case 'Escape':
+        if (this.hasSelection()) {
+          this.clearSelection();
+          return { handled: true, action: 'move' };
+        }
         return { handled: true, action: 'exit' };
       default:
         if (typeof key === 'string' && key.length === 1) {

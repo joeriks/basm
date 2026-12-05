@@ -18,6 +18,15 @@ import {
   DEFAULT_CONSOLE_STARTER,
   shouldAutoRunOnHotReload,
 } from './terminal_editor.js';
+import {
+  DEFAULT_PHYSICS_SCENE_STARTER,
+  parsePhysicsObjectsFromCode,
+  allocateNextPhysicsId,
+  insertPhysicsObjectIntoCode,
+  togglePhysicsObjectInCode,
+  setAllPhysicsObjectsEnabled,
+  removePhysicsObjectFromCode,
+} from './scene_sync.js';
 
 const STATUS = {
   IDLE: 0,
@@ -196,6 +205,9 @@ class BasicTerminalApp {
     this.btnTermEditRun = document.getElementById('btnTermEditRun');
     this.btnTermEditSave = document.getElementById('btnTermEditSave');
     this.btnTermEditHotReload = document.getElementById('btnTermEditHotReload');
+    this.btnTermEditCopy = document.getElementById('btnTermEditCopy');
+    this.btnTermEditPaste = document.getElementById('btnTermEditPaste');
+    this.btnTermEditClear = document.getElementById('btnTermEditClear');
     this.btnTermEditNewLine = document.getElementById('btnTermEditNewLine');
     this.btnTermEditToggleSplit = document.getElementById('btnTermEditToggleSplit');
     this.btnTermEditClose = document.getElementById('btnTermEditClose');
@@ -204,12 +216,27 @@ class BasicTerminalApp {
     this.termEditorMsg = document.getElementById('termEditorMsg');
 
     this.consoleStageEl = document.getElementById('consoleStage');
+    this.consoleScreenWrap = document.getElementById('consoleScreenWrap');
     this.gfxCanvas = document.getElementById('gfxCanvas');
+    this.gfxOverlayCanvas = document.getElementById('gfxOverlayCanvas');
     this.consolePaletteEl = document.getElementById('consolePalette');
+    this.consoleObjectsEl = document.getElementById('consoleObjects');
+    this.btnObjAllOn = document.getElementById('btnObjAllOn');
+    this.btnObjAllOff = document.getElementById('btnObjAllOff');
+    this.btnDrawPlay = document.getElementById('btnDrawPlay');
+    this.btnDrawBall = document.getElementById('btnDrawBall');
+    this.btnDrawBox = document.getElementById('btnDrawBox');
+    this.btnDrawWall = document.getElementById('btnDrawWall');
+    this.btnNewPhysScene = document.getElementById('btnNewPhysScene');
     this.consoleLogEl = document.getElementById('consoleLog');
     this.gfxCtx = this.gfxCanvas ? this.gfxCanvas.getContext('2d') : null;
+    this.gfxOverlayCtx = this.gfxOverlayCanvas ? this.gfxOverlayCanvas.getContext('2d') : null;
     this.gfxImageData = null;
+    this.consoleDrawTool = 'play';
+    this.consoleDrawColor = 10;
+    this._drawDrag = null;
     this.initConsolePalette();
+    this.setConsoleDrawTool('play');
   }
 
   initConsolePalette() {
@@ -219,8 +246,9 @@ class BasicTerminalApp {
     for (let i = 0; i < GFX_PALETTE_HEX.length; i++) {
       const chip = document.createElement('button');
       chip.type = 'button';
-      chip.className = 'console-swatch';
-      chip.title = `Färg ${i} (${GFX_PALETTE_HEX[i]}) — klicka för att infoga i kod`;
+      chip.className = 'console-swatch' + (i === this.consoleDrawColor ? ' active' : '');
+      chip.dataset.colorIdx = String(i);
+      chip.title = `Färg ${i} (${GFX_PALETTE_HEX[i]}) — välj ritfärg / infoga i kod`;
       const dot = document.createElement('span');
       dot.className = 'console-swatch-dot';
       dot.style.background = GFX_PALETTE_HEX[i];
@@ -229,7 +257,8 @@ class BasicTerminalApp {
       chip.appendChild(dot);
       chip.appendChild(lbl);
       chip.addEventListener('click', () => {
-        if (this.workspaceMode === 'console' && this.termEditor) {
+        this.setConsoleDrawColor(i);
+        if (this.consoleDrawTool === 'play' && this.workspaceMode === 'console' && this.termEditor) {
           this.termEditor.insertText(String(i));
           this.editConfirmDiscard = false;
           this.renderEditMode();
@@ -240,6 +269,161 @@ class BasicTerminalApp {
       frag.appendChild(chip);
     }
     this.consolePaletteEl.appendChild(frag);
+  }
+
+  setConsoleDrawColor(colorIdx) {
+    this.consoleDrawColor = Math.max(0, Math.min(15, Number(colorIdx) || 0));
+    if (!this.consolePaletteEl) return;
+    for (const btn of this.consolePaletteEl.querySelectorAll('.console-swatch')) {
+      btn.classList.toggle('active', Number(btn.dataset.colorIdx) === this.consoleDrawColor);
+    }
+  }
+
+  setConsoleDrawTool(tool) {
+    const valid = tool === 'ball' || tool === 'box' || tool === 'wall' ? tool : 'play';
+    this.consoleDrawTool = valid;
+    this._drawDrag = null;
+    this.clearOverlayCanvas();
+    if (this.consoleScreenWrap) {
+      this.consoleScreenWrap.classList.toggle('draw-mode', valid !== 'play');
+    }
+    if (this.btnDrawPlay) this.btnDrawPlay.classList.toggle('active', valid === 'play');
+    if (this.btnDrawBall) this.btnDrawBall.classList.toggle('active', valid === 'ball');
+    if (this.btnDrawBox) this.btnDrawBox.classList.toggle('active', valid === 'box');
+    if (this.btnDrawWall) this.btnDrawWall.classList.toggle('active', valid === 'wall');
+  }
+
+  clearOverlayCanvas() {
+    if (!this.gfxOverlayCtx || !this.gfxOverlayCanvas) return;
+    this.gfxOverlayCtx.clearRect(0, 0, this.gfxOverlayCanvas.width, this.gfxOverlayCanvas.height);
+  }
+
+  canvasPointFromMouseEvent(e) {
+    if (!this.gfxCanvas) return { x: 160, y: 100 };
+    const rect = this.gfxCanvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return { x: 160, y: 100 };
+    const x = Math.max(0, Math.min(319, Math.round(((e.clientX - rect.left) / rect.width) * 320)));
+    const y = Math.max(0, Math.min(199, Math.round(((e.clientY - rect.top) / rect.height) * 200)));
+    return { x, y };
+  }
+
+  drawOverlayPreview(drag) {
+    this.clearOverlayCanvas();
+    if (!drag || !this.gfxOverlayCtx) return;
+    const ctx = this.gfxOverlayCtx;
+    const hex = GFX_PALETTE_HEX[this.consoleDrawColor] || '#ffec27';
+    ctx.save();
+    ctx.strokeStyle = hex;
+    ctx.fillStyle = hex + '55';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 2]);
+    if (drag.tool === 'ball') {
+      const dx = drag.x1 - drag.x0;
+      const dy = drag.y1 - drag.y0;
+      const r = Math.max(5, Math.min(60, Math.round(Math.hypot(dx, dy))));
+      ctx.beginPath();
+      ctx.arc(drag.x0, drag.y0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      const x = Math.min(drag.x0, drag.x1);
+      const y = Math.min(drag.y0, drag.y1);
+      const w = Math.max(8, Math.abs(drag.x1 - drag.x0));
+      const h = Math.max(8, Math.abs(drag.y1 - drag.y0));
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    }
+    ctx.restore();
+  }
+
+  applyCodeEditAndSync(nextText, { cursorRow = null, cursorCol = 0, runScene = true, flashMsg = '' } = {}) {
+    this.termEditor.loadText(nextText);
+    if (cursorRow !== null && cursorRow >= 0) {
+      this.termEditor.setCursor(cursorRow, cursorCol);
+    }
+    this.termEditor.dirty = true;
+    this.editConfirmDiscard = false;
+    this.editFlashMsg = flashMsg;
+    this.editFlashWarn = false;
+    this.renderEditMode();
+    if (runScene && this.workspaceMode !== 'terminal') {
+      this.saveEditMode(true);
+    } else {
+      this.scheduleEditorHotReload();
+    }
+  }
+
+  renderConsoleObjects() {
+    if (!this.consoleObjectsEl || !this.termEditor) return;
+    const objects = parsePhysicsObjectsFromCode(this.termEditor.getText());
+    this.consoleObjectsEl.innerHTML = '';
+    if (objects.length === 0) {
+      const empty = document.createElement('span');
+      empty.className = 'console-objects-empty';
+      empty.textContent = 'Inga PHYSBALL/PHYSBOX-rader i koden ännu — välj ● Boll, ■ Låda eller ▬ Vägg och rita på skärmen.';
+      this.consoleObjectsEl.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const obj of objects) {
+      const chip = document.createElement('div');
+      chip.className = 'console-obj-chip' + (obj.enabled ? '' : ' is-off');
+
+      const labelBtn = document.createElement('button');
+      labelBtn.type = 'button';
+      labelBtn.className = 'console-obj-label';
+      labelBtn.title = `Rad ${obj.lineNum}: klicka för att redigera objekt #${obj.id} i koden`;
+      const dot = document.createElement('span');
+      dot.className = 'console-swatch-dot';
+      dot.style.background = GFX_PALETTE_HEX[obj.color & 15] || '#fff';
+      const txt = document.createElement('span');
+      const kindIcon = obj.kind === 'ball' ? '●' : (obj.isStatic ? '▬' : '■');
+      txt.textContent = `${kindIcon} #${obj.id} (r.${obj.lineNum})`;
+      labelBtn.appendChild(dot);
+      labelBtn.appendChild(txt);
+      labelBtn.addEventListener('click', () => {
+        this.termEditor.setCursor(obj.lineIndex, 0);
+        this.renderEditMode();
+        if (this.terminalEditorEl) this.terminalEditorEl.focus();
+      });
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'console-obj-toggle' + (obj.enabled ? ' on' : '');
+      toggleBtn.textContent = obj.enabled ? 'På' : 'Av';
+      toggleBtn.title = obj.enabled ? 'Släck objekt (REM [OFF] i kod)' : 'Tänd objekt igen';
+      toggleBtn.addEventListener('click', () => {
+        const res = togglePhysicsObjectInCode(this.termEditor.getText(), obj.lineIndex);
+        this.applyCodeEditAndSync(res.text, {
+          cursorRow: obj.lineIndex,
+          cursorCol: 0,
+          runScene: true,
+          flashMsg: `${res.enabled ? '💡 Tände' : '○ Släckte'} objekt #${obj.id}`,
+        });
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'console-obj-del';
+      delBtn.textContent = '✕';
+      delBtn.title = `Ta bort objekt #${obj.id} från koden`;
+      delBtn.addEventListener('click', () => {
+        const res = removePhysicsObjectFromCode(this.termEditor.getText(), obj.lineIndex);
+        this.applyCodeEditAndSync(res.text, {
+          cursorRow: Math.max(0, obj.lineIndex - 1),
+          cursorCol: 0,
+          runScene: true,
+          flashMsg: `Tog bort objekt #${obj.id}`,
+        });
+      });
+
+      chip.appendChild(labelBtn);
+      chip.appendChild(toggleBtn);
+      chip.appendChild(delBtn);
+      frag.appendChild(chip);
+    }
+    this.consoleObjectsEl.appendChild(frag);
   }
 
   blitGfxCanvas() {
@@ -1003,7 +1187,7 @@ class BasicTerminalApp {
         this.acDismissed = true;
         this.updateAutocomplete();
       }
-      if (!wasEditorOpen && !preserveBuffer) {
+      if (!preserveBuffer) {
         let src = this.wasm ? this.exportWasmProgram() : '';
         if (mode === 'console' && this.wasm && this.wasm.getLineCount() === 0) {
           src = DEFAULT_CONSOLE_STARTER;
@@ -1135,17 +1319,37 @@ class BasicTerminalApp {
     lineEl._codeEl = code;
     lineEl._cachedRow = -1;
     lineEl._cachedText = null;
+    lineEl._cachedSelKey = '';
     lineEl._wasActive = false;
     return lineEl;
   }
 
-  renderEditorLineContent(lineEl, rowIdx, lineText, isActive, col) {
+  getLineSelectionCols(rowIdx, lineLen, selRange) {
+    if (!selRange || rowIdx < selRange.startRow || rowIdx > selRange.endRow) {
+      return null;
+    }
+    const c0 = rowIdx === selRange.startRow ? selRange.startCol : 0;
+    const c1 = rowIdx === selRange.endRow ? selRange.endCol : lineLen;
+    return {
+      c0: Math.max(0, Math.min(lineLen, c0)),
+      c1: Math.max(0, Math.min(lineLen, c1)),
+      includeTrail: rowIdx < selRange.endRow,
+    };
+  }
+
+  renderEditorLineContent(lineEl, rowIdx, lineText, isActive, col, selCols = null) {
     if (lineEl._cachedRow !== rowIdx) {
       lineEl.dataset.row = String(rowIdx);
       lineEl._gutterEl.textContent = String(rowIdx + 1);
       lineEl._cachedRow = rowIdx;
     }
-    if (!isActive && !lineEl._wasActive && lineEl._cachedText === lineText) {
+    const selKey = selCols ? `${selCols.c0}:${selCols.c1}:${selCols.includeTrail ? 1 : 0}` : '';
+    if (
+      !isActive &&
+      !lineEl._wasActive &&
+      lineEl._cachedText === lineText &&
+      lineEl._cachedSelKey === selKey
+    ) {
       return;
     }
     if (lineEl._wasActive !== isActive) {
@@ -1153,23 +1357,82 @@ class BasicTerminalApp {
     }
 
     const code = lineEl._codeEl;
-    if (isActive) {
-      lineEl._wasActive = true;
-      lineEl._cachedText = null;
-      const safeCol = Math.max(0, Math.min(col, lineText.length));
-      const before = document.createTextNode(lineText.slice(0, safeCol));
-      const cursor = document.createElement('span');
-      cursor.className = 'term-editor-cursor';
-      cursor.textContent = safeCol < lineText.length ? lineText[safeCol] : '\u00a0';
-      const after = document.createTextNode(
-        safeCol < lineText.length ? lineText.slice(safeCol + 1) : ''
-      );
-      code.replaceChildren(before, cursor, after);
-    } else {
+    if (!isActive && !selCols) {
       lineEl._wasActive = false;
       lineEl._cachedText = lineText;
+      lineEl._cachedSelKey = '';
       code.textContent = lineText.length > 0 ? lineText : ' ';
+      return;
     }
+
+    lineEl._wasActive = isActive;
+    lineEl._cachedText = isActive ? null : lineText;
+    lineEl._cachedSelKey = selKey;
+
+    const nodes = [];
+    const safeCol = isActive ? Math.max(0, Math.min(col, lineText.length)) : -1;
+
+    const pushSegment = (startIdx, endIdx, selected) => {
+      if (endIdx <= startIdx) return;
+      const chunk = lineText.slice(startIdx, endIdx);
+      if (selected) {
+        const sp = document.createElement('span');
+        sp.className = 'term-editor-sel';
+        sp.textContent = chunk;
+        nodes.push(sp);
+      } else {
+        nodes.push(document.createTextNode(chunk));
+      }
+    };
+
+    const s0 = selCols ? selCols.c0 : -1;
+    const s1 = selCols ? selCols.c1 : -1;
+
+    // Walk breakpoints across [0..lineText.length] and optionally cursor at safeCol
+    const pts = [0, lineText.length];
+    if (selCols) {
+      if (s0 > 0 && s0 < lineText.length) pts.push(s0);
+      if (s1 > 0 && s1 < lineText.length) pts.push(s1);
+    }
+    if (isActive && safeCol > 0 && safeCol < lineText.length) {
+      pts.push(safeCol);
+      if (safeCol + 1 < lineText.length) pts.push(safeCol + 1);
+    } else if (isActive && safeCol === 0 && lineText.length > 0) {
+      pts.push(1);
+    }
+    pts.sort((a, b) => a - b);
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (b <= a) continue;
+      if (isActive && a === safeCol) {
+        const cursor = document.createElement('span');
+        cursor.className = 'term-editor-cursor';
+        cursor.textContent = lineText[a];
+        nodes.push(cursor);
+      } else {
+        const selected = Boolean(selCols && a >= s0 && b <= s1);
+        pushSegment(a, b, selected);
+      }
+    }
+
+    if (selCols && selCols.includeTrail && !(isActive && safeCol === lineText.length)) {
+      const trail = document.createElement('span');
+      trail.className = 'term-editor-sel';
+      trail.textContent = '\u00a0';
+      nodes.push(trail);
+    }
+    if (isActive && safeCol === lineText.length) {
+      const cursor = document.createElement('span');
+      cursor.className = 'term-editor-cursor';
+      cursor.textContent = '\u00a0';
+      nodes.push(cursor);
+    }
+    if (nodes.length === 0) {
+      nodes.push(document.createTextNode(' '));
+    }
+    code.replaceChildren(...nodes);
   }
 
   updateEditStatusBar() {
@@ -1181,7 +1444,9 @@ class BasicTerminalApp {
     }
     if (this.termEditorPos) {
       const { lines, row, col } = this.termEditor;
-      this.termEditorPos.textContent = `Rad ${row + 1}/${lines.length} · Kol ${col + 1}`;
+      const sel = this.termEditor.hasSelection() ? this.termEditor.getSelectedText() : '';
+      const selInfo = sel ? ` · Markerat: ${sel.length} tkn` : '';
+      this.termEditorPos.textContent = `Rad ${row + 1}/${lines.length} · Kol ${col + 1}${selInfo}`;
     }
     if (this.termEditorMsg) {
       this.termEditorMsg.textContent = this.editFlashMsg || '';
@@ -1194,19 +1459,27 @@ class BasicTerminalApp {
     if (!vp) return;
 
     const { lines, row, col } = this.termEditor;
+    const selRange = this.termEditor.getSelectionRange();
     const sameCount = this._editorLineEls.length === lines.length;
 
-    if (sameCount && this._editorPrevRow >= 0 && this._editorPrevRow < lines.length) {
+    if (
+      sameCount &&
+      !selRange &&
+      !this._editorHadSel &&
+      this._editorPrevRow >= 0 &&
+      this._editorPrevRow < lines.length
+    ) {
       if (this._editorPrevRow !== row) {
         this.renderEditorLineContent(
           this._editorLineEls[this._editorPrevRow],
           this._editorPrevRow,
           lines[this._editorPrevRow],
           false,
-          0
+          0,
+          null
         );
       }
-      this.renderEditorLineContent(this._editorLineEls[row], row, lines[row], true, col);
+      this.renderEditorLineContent(this._editorLineEls[row], row, lines[row], true, col, null);
     } else {
       if (this._editorLineEls.length < lines.length) {
         const frag = document.createDocumentFragment();
@@ -1223,11 +1496,13 @@ class BasicTerminalApp {
         }
       }
       for (let i = 0; i < lines.length; i++) {
-        this.renderEditorLineContent(this._editorLineEls[i], i, lines[i], i === row, col);
+        const selCols = this.getLineSelectionCols(i, lines[i].length, selRange);
+        this.renderEditorLineContent(this._editorLineEls[i], i, lines[i], i === row, col, selCols);
       }
     }
 
     this._editorPrevRow = row;
+    this._editorHadSel = Boolean(selRange);
     const activeLineEl = this._editorLineEls[row] || null;
     if (activeLineEl) {
       const top = activeLineEl.offsetTop;
@@ -1238,7 +1513,44 @@ class BasicTerminalApp {
         vp.scrollTop = bottom - vp.clientHeight;
       }
     }
+    this.renderConsoleObjects();
     this.updateEditStatusBar();
+  }
+
+  async copyTextToClipboard(text, label = 'kod') {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        this.editFlashWarn = false;
+        this.editFlashMsg = `✓ Kopierade ${label} (${text.length} tecken)`;
+        this.updateEditStatusBar();
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+    return false;
+  }
+
+  clearAllEditorCode() {
+    this.cancelTimers();
+    this.cancelEditHotReloadTimer();
+    this.termEditor.clearAll();
+    if (this.wasm) {
+      this.wasm.loadProgram(0);
+      if (typeof this.wasm.clearGfx === 'function') {
+        this.wasm.clearGfx(0);
+        this.blitGfxCanvas();
+      }
+      this.updateStatusBadge();
+    }
+    this.syncEditorFromWasm();
+    this.editConfirmDiscard = false;
+    this.editFlashWarn = false;
+    this.editFlashMsg = '✓ All kod rensad';
+    this.renderEditMode();
+    if (this.terminalEditorEl) this.terminalEditorEl.focus();
   }
 
   async loadGameEntry(entry, autoRun) {
@@ -1253,7 +1565,9 @@ class BasicTerminalApp {
       const len = this.writeInBuf(src);
       this.wasm.loadProgram(len);
       this.syncEditorFromWasm();
-      if (this.workspaceMode !== 'terminal') {
+      if (autoRun && entry.dialect && entry.dialect.includes('GFX') && this.workspaceMode !== 'console') {
+        this.setWorkspaceMode('console', { force: true, preserveBuffer: false, focusTarget: 'console' });
+      } else if (this.workspaceMode !== 'terminal') {
         if (this.workspaceMode === 'edit' && autoRun) {
           this.setWorkspaceMode('terminal', { force: true, focusTarget: 'terminal' });
         } else {
@@ -1967,7 +2281,7 @@ class BasicTerminalApp {
       }
     });
 
-    // In-terminal code editor keyboard & mouse navigation
+    // In-terminal code editor keyboard & mouse navigation + multi-line selection & clipboard
     if (this.terminalEditorEl) {
       this.terminalEditorEl.addEventListener('keydown', (e) => {
         if (
@@ -1981,13 +2295,15 @@ class BasicTerminalApp {
         ) {
           return;
         }
-        if (e.ctrlKey && !e.altKey && (e.key.toLowerCase() === 'c' || e.key.toLowerCase() === 'v')) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') {
+          // Let native paste event fire
           return;
         }
         const vpHeight = (this.termEditorViewport && this.termEditorViewport.clientHeight) || 360;
         const pageRows = Math.max(5, Math.floor(vpHeight / 22));
         const res = this.termEditor.handleKey({
           key: e.key,
+          shiftKey: e.shiftKey,
           ctrlKey: e.ctrlKey,
           altKey: e.altKey,
           metaKey: e.metaKey,
@@ -2003,10 +2319,19 @@ class BasicTerminalApp {
           this.saveEditMode(true);
         } else if (res.action === 'exit') {
           this.setWorkspaceMode('terminal');
+        } else if (res.action === 'copy') {
+          this.copyTextToClipboard(res.text, this.termEditor.hasSelection() ? 'markering' : 'rad');
+        } else if (res.action === 'cut') {
+          this.copyTextToClipboard(res.text, 'utklipp');
+          this.editConfirmDiscard = false;
+          this.renderEditMode();
+          this.scheduleEditorHotReload();
         } else {
           this.editConfirmDiscard = false;
-          this.editFlashMsg = '';
-          this.editFlashWarn = false;
+          if (res.action !== 'select') {
+            this.editFlashMsg = '';
+            this.editFlashWarn = false;
+          }
           this.renderEditMode();
           if (res.action === 'edit') {
             this.scheduleEditorHotReload();
@@ -2016,7 +2341,7 @@ class BasicTerminalApp {
     }
 
     if (this.termEditorViewport) {
-      this.termEditorViewport.addEventListener('mousedown', (e) => {
+      const editorPosFromEvent = (e) => {
         const lineEl = e.target && e.target.closest ? e.target.closest('.term-editor-line') : null;
         if (lineEl) {
           const rowIdx = Number(lineEl.dataset.row);
@@ -2028,7 +2353,22 @@ class BasicTerminalApp {
             const charW = (this.measureCharWidthRatio() || 0.6) * fontSizePx;
             colIdx = Math.max(0, Math.round((e.clientX - rect.left) / Math.max(4, charW)));
           }
-          this.termEditor.setCursor(rowIdx, colIdx);
+          return { rowIdx, colIdx };
+        }
+        if (this._editorLineEls.length === 0) return null;
+        const rect = this.termEditorViewport.getBoundingClientRect();
+        if (e.clientY < rect.top) return { rowIdx: 0, colIdx: 0 };
+        const lastRow = this.termEditor.lines.length - 1;
+        return { rowIdx: lastRow, colIdx: (this.termEditor.lines[lastRow] || '').length };
+      };
+
+      let editorSelecting = false;
+      this.termEditorViewport.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        const pos = editorPosFromEvent(e);
+        if (pos) {
+          this.termEditor.setCursor(pos.rowIdx, pos.colIdx, e.shiftKey);
+          editorSelecting = true;
           this.editConfirmDiscard = false;
           this.editFlashMsg = '';
           this.editFlashWarn = false;
@@ -2038,12 +2378,33 @@ class BasicTerminalApp {
           requestAnimationFrame(() => this.terminalEditorEl.focus());
         }
       });
+      window.addEventListener('mousemove', (e) => {
+        if (!editorSelecting) return;
+        const pos = editorPosFromEvent(e);
+        if (!pos) return;
+        this.termEditor.setCursor(pos.rowIdx, pos.colIdx, true);
+        this.renderEditMode();
+      });
+      window.addEventListener('mouseup', () => {
+        editorSelecting = false;
+      });
+      this.termEditorViewport.addEventListener('dblclick', (e) => {
+        const lineEl = e.target && e.target.closest ? e.target.closest('.term-editor-line') : null;
+        if (!lineEl) return;
+        const rowIdx = Number(lineEl.dataset.row);
+        const lineLen = (this.termEditor.lines[rowIdx] || '').length;
+        this.termEditor.setCursor(rowIdx, 0, false);
+        this.termEditor.setCursor(rowIdx, lineLen, true);
+        this.renderEditMode();
+      });
     }
 
-    // 320x200 graphics console keyboard & focus handlers
+    // 320x200 graphics console keyboard, interactive 2D drawing & focus handlers
     if (this.consoleStageEl) {
-      this.consoleStageEl.addEventListener('mousedown', () => {
-        this.consoleStageEl.focus();
+      this.consoleStageEl.addEventListener('mousedown', (e) => {
+        if (e.target !== this.gfxCanvas) {
+          this.consoleStageEl.focus();
+        }
       });
       this.consoleStageEl.addEventListener('keydown', (e) => {
         this.bell.unlock();
@@ -2053,6 +2414,81 @@ class BasicTerminalApp {
           return;
         }
         this.pushInteractiveKey(e);
+      });
+    }
+
+    if (this.gfxCanvas) {
+      this.gfxCanvas.addEventListener('mousedown', (e) => {
+        if (this.consoleStageEl) this.consoleStageEl.focus();
+        if (this.consoleDrawTool === 'play' || e.button !== 0) return;
+        e.preventDefault();
+        const pt = this.canvasPointFromMouseEvent(e);
+        this._drawDrag = {
+          tool: this.consoleDrawTool,
+          x0: pt.x,
+          y0: pt.y,
+          x1: pt.x,
+          y1: pt.y,
+        };
+        this.drawOverlayPreview(this._drawDrag);
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!this._drawDrag) return;
+        const pt = this.canvasPointFromMouseEvent(e);
+        this._drawDrag.x1 = pt.x;
+        this._drawDrag.y1 = pt.y;
+        this.drawOverlayPreview(this._drawDrag);
+      });
+      window.addEventListener('mouseup', () => {
+        if (!this._drawDrag) return;
+        const drag = this._drawDrag;
+        this._drawDrag = null;
+        this.clearOverlayCanvas();
+
+        const currentText = this.termEditor.getText();
+        const existing = parsePhysicsObjectsFromCode(currentText);
+        const nextId = allocateNextPhysicsId(existing);
+        let obj;
+        if (drag.tool === 'ball') {
+          const r = Math.max(5, Math.min(60, Math.round(Math.hypot(drag.x1 - drag.x0, drag.y1 - drag.y0))));
+          obj = {
+            kind: 'ball',
+            id: nextId,
+            x: drag.x0,
+            y: drag.y0,
+            r,
+            mass: 1,
+            color: this.consoleDrawColor,
+            bounce: 0.75,
+            fric: 0.2,
+          };
+        } else {
+          const xMin = Math.min(drag.x0, drag.x1);
+          const yMin = Math.min(drag.y0, drag.y1);
+          const w = Math.max(10, Math.abs(drag.x1 - drag.x0));
+          const h = Math.max(8, Math.abs(drag.y1 - drag.y0));
+          const isWall = drag.tool === 'wall';
+          obj = {
+            kind: 'box',
+            id: nextId,
+            x: Math.round(xMin + w / 2),
+            y: Math.round(yMin + h / 2),
+            w,
+            h,
+            mass: isWall ? 0 : 1,
+            color: this.consoleDrawColor,
+            bounce: isWall ? 0.5 : 0.45,
+            fric: 0.3,
+          };
+        }
+
+        const inserted = insertPhysicsObjectIntoCode(currentText, obj);
+        this.applyCodeEditAndSync(inserted.text, {
+          cursorRow: inserted.lineIndex,
+          cursorCol: 0,
+          runScene: true,
+          flashMsg: `✦ Ritade ${obj.kind === 'ball' ? 'boll' : (obj.mass === 0 ? 'vägg' : 'låda')} #${inserted.id} på rad ${inserted.lineNum}`,
+        });
       });
     }
 
@@ -2334,6 +2770,90 @@ class BasicTerminalApp {
       this.btnTermEditHotReload.addEventListener('click', () => {
         this.setEditorHotReload(!this.editorHotReload, true);
         if (this.terminalEditorEl) this.terminalEditorEl.focus();
+      });
+    }
+    if (this.btnTermEditCopy) {
+      this.btnTermEditCopy.addEventListener('click', async () => {
+        const hasSel = this.termEditor.hasSelection();
+        const text = hasSel ? this.termEditor.getSelectedText() : this.termEditor.getText();
+        await this.copyTextToClipboard(text, hasSel ? 'markering' : 'all kod');
+        if (this.terminalEditorEl) this.terminalEditorEl.focus();
+      });
+    }
+    if (this.btnTermEditPaste) {
+      this.btnTermEditPaste.addEventListener('click', async () => {
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+            const text = await navigator.clipboard.readText();
+            if (text) {
+              this.termEditor.insertText(text);
+              this.editConfirmDiscard = false;
+              this.editFlashMsg = `✓ Klistrade in (${text.length} tecken)`;
+              this.editFlashWarn = false;
+              this.renderEditMode();
+              this.scheduleEditorHotReload();
+            }
+          } else {
+            this.editFlashMsg = 'Tryck Ctrl+V i editorn för att klistra in.';
+            this.updateEditStatusBar();
+          }
+        } catch {
+          this.editFlashMsg = 'Tryck Ctrl+V i editorn för att klistra in.';
+          this.updateEditStatusBar();
+        }
+        if (this.terminalEditorEl) this.terminalEditorEl.focus();
+      });
+    }
+    if (this.btnTermEditClear) {
+      this.btnTermEditClear.addEventListener('click', () => {
+        this.clearAllEditorCode();
+      });
+    }
+    if (this.btnDrawPlay) {
+      this.btnDrawPlay.addEventListener('click', () => {
+        this.setConsoleDrawTool('play');
+        if (this.consoleStageEl) this.consoleStageEl.focus();
+      });
+    }
+    if (this.btnDrawBall) {
+      this.btnDrawBall.addEventListener('click', () => this.setConsoleDrawTool('ball'));
+    }
+    if (this.btnDrawBox) {
+      this.btnDrawBox.addEventListener('click', () => this.setConsoleDrawTool('box'));
+    }
+    if (this.btnDrawWall) {
+      this.btnDrawWall.addEventListener('click', () => this.setConsoleDrawTool('wall'));
+    }
+    if (this.btnNewPhysScene) {
+      this.btnNewPhysScene.addEventListener('click', () => {
+        this.applyCodeEditAndSync(DEFAULT_PHYSICS_SCENE_STARTER, {
+          cursorRow: 0,
+          cursorCol: 0,
+          runScene: true,
+          flashMsg: '✦ Laddade ny 2D fysikscen',
+        });
+      });
+    }
+    if (this.btnObjAllOn) {
+      this.btnObjAllOn.addEventListener('click', () => {
+        const res = setAllPhysicsObjectsEnabled(this.termEditor.getText(), true);
+        if (res.changed > 0) {
+          this.applyCodeEditAndSync(res.text, {
+            runScene: true,
+            flashMsg: `💡 Tände ${res.changed} 2D-objekt`,
+          });
+        }
+      });
+    }
+    if (this.btnObjAllOff) {
+      this.btnObjAllOff.addEventListener('click', () => {
+        const res = setAllPhysicsObjectsEnabled(this.termEditor.getText(), false);
+        if (res.changed > 0) {
+          this.applyCodeEditAndSync(res.text, {
+            runScene: true,
+            flashMsg: `○ Släckte ${res.changed} 2D-objekt`,
+          });
+        }
       });
     }
     if (this.btnTermEditNewLine) {

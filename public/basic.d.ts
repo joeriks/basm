@@ -161,6 +161,11 @@ declare namespace __AdaptedExports {
    */
   export function clearGfx(color: number): void;
   /**
+   * assembly/index/getPhysActiveCount
+   * @returns `i32`
+   */
+  export function getPhysActiveCount(): number;
+  /**
    * assembly/index/exportProgramSource
    * @returns `i32`
    */

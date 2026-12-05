@@ -23,7 +23,7 @@
           Spelbibliotek <span class="badge" id="gameCountBadge">108</span>
         </button>
         <button id="btnExamples" class="btn" type="button" title="Visa våra nya exempelprogram (Ctrl+J)">
-          Nya exempel <span class="badge" id="exampleCountBadge">3</span>
+          Nya exempel <span class="badge" id="exampleCountBadge">4</span>
         </button>
         <button id="btnEditMode" class="btn btn-toggle" type="button" title="Öppna fullskärms-redigeringsläge (F2 eller EDIT)">
           ✎ Redigera
@@ -98,15 +98,35 @@
           <span class="console-title">KONSOL 320×200 · 16 FÄRGER</span>
           <span class="console-hint">Pilar/WASD styr · F5 kör · F6 byt ruta</span>
         </div>
-        <div class="console-screen-wrap">
+        <div id="consoleDrawBar" class="console-draw-bar" aria-label="Rita 2D fysikobjekt">
+          <button id="btnDrawPlay" class="btn btn-toggle active" type="button" title="Spelläge: tangentbord styr programmet">🎮 Spela</button>
+          <button id="btnDrawBall" class="btn btn-toggle" type="button" title="Dra på skärmen för att rita en ny fysisk boll (skapar PHYSBALL i koden)">● Boll</button>
+          <button id="btnDrawBox" class="btn btn-toggle" type="button" title="Dra på skärmen för att rita en ny rörlig 2D-låda (skapar PHYSBOX i koden)">■ Låda</button>
+          <button id="btnDrawWall" class="btn btn-toggle" type="button" title="Dra på skärmen för att rita en fast vägg/plattform (mass=0)">▬ Vägg</button>
+          <button id="btnNewPhysScene" class="btn" type="button" title="Ladda en ren 2D fysikscen med golv och gravitation">✦ Fysikscen</button>
+        </div>
+        <div id="consoleScreenWrap" class="console-screen-wrap">
           <canvas id="gfxCanvas" class="gfx-canvas" width="320" height="200"></canvas>
+          <canvas id="gfxOverlayCanvas" class="gfx-overlay-canvas" width="320" height="200"></canvas>
           <div class="crt-overlay" aria-hidden="true"></div>
         </div>
         <div id="consolePalette" class="console-palette" aria-label="16-färgspalett"></div>
+        <div id="consoleObjectsWrap" class="console-objects-wrap">
+          <div class="console-objects-header">
+            <span class="console-objects-title">2D-fysikobjekt i kod</span>
+            <div class="console-objects-actions">
+              <button id="btnObjAllOn" class="btn btn-mini" type="button" title="Tänd alla 2D-objekt i koden">Alla på</button>
+              <button id="btnObjAllOff" class="btn btn-mini" type="button" title="Släck alla 2D-objekt i koden">Alla av</button>
+            </div>
+          </div>
+          <div id="consoleObjects" class="console-objects-list"></div>
+        </div>
         <div class="console-cheatsheet">
-          <span>GCLS</span><span>COLOR fg,bg</span><span>PSET x,y,c</span><span>LINE x1,y1,x2,y2,c</span>
-          <span>RECT/FRECT x,y,w,h,c</span><span>CIRCLE/FCIRCLE x,y,r,c</span><span>TRI/FTRI</span>
-          <span>GTEXT x,y,s$,c,sc</span><span>PALETTE c,r,g,b</span><span>VSYNC ms</span><span>POINT(x,y)</span>
+          <span>GCLS</span><span>COLOR fg,bg</span><span>PSET/LINE</span><span>RECT/FRECT</span>
+          <span>CIRCLE/FCIRCLE</span><span>ELLIPSE</span><span>ROTPOLY</span><span>GRAD</span>
+          <span>CAMERA/CLIP</span><span>SPRDEF/SPRITE</span><span>PBURST/PSTEP/PDRAW</span>
+          <span>PHYSINIT/GRAV/BOUNDS</span><span>PHYSBALL/BOX/ENABLE</span><span>PHYSSPRING/ANCHOR</span>
+          <span>PHYSSTEP/DRAW</span><span>PHYSX/Y/HIT/RAY</span>
         </div>
         <pre id="consoleLog" class="console-log"></pre>
       </section>
@@ -124,6 +144,9 @@
             <button id="btnTermEditRun" class="btn btn-accent" type="button" title="Spara till minnet och kör programmet (F5)">▶ Spara &amp; Kör</button>
             <button id="btnTermEditSave" class="btn" type="button" title="Spara ändringar till WASM-minnet (Ctrl+S)">Spara</button>
             <button id="btnTermEditHotReload" class="btn btn-toggle" type="button" title="Uppdatera den aktiva koden automatiskt medan du redigerar">Hotreload</button>
+            <button id="btnTermEditCopy" class="btn" type="button" title="Kopiera markerad kod eller hela programmet (Ctrl+C)">Kopiera</button>
+            <button id="btnTermEditPaste" class="btn" type="button" title="Klistra in kod vid markören (Ctrl+V)">Klistra in</button>
+            <button id="btnTermEditClear" class="btn btn-danger" type="button" title="Rensa all kod i editorn och minnet">Rensa kod</button>
             <button id="btnTermEditNewLine" class="btn" type="button" title="Lägg till en ny rad under markören">+ Ny rad</button>
             <button id="btnTermEditToggleSplit" class="btn" type="button" title="Växla mellan redigeringsläge och split-läge (F3)">◫ Split</button>
             <button id="btnTermEditClose" class="btn" type="button" title="Avsluta redigeringsläge (Esc)">Stäng</button>
@@ -133,7 +156,7 @@
         <div class="term-editor-status">
           <span id="termEditorPos">Rad 1/1 · Kol 1</span>
           <span id="termEditorMsg" class="term-editor-msg"></span>
-          <span class="term-editor-help">↑↓←→: navigera · Enter: ny rad · Ctrl+D: radera rad · Ctrl+S: spara · F5: kör · F6: byt ruta · Esc: stäng</span>
+          <span class="term-editor-help">Shift+pilar/mus: markera · Ctrl+C/X/V: kopiera/klipp/klistra · F5: kör · Esc: stäng</span>
         </div>
       </section>
     </div>
