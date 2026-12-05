@@ -193,22 +193,24 @@
                 </div>
                 <button id="btnObjModalClose" class="btn btn-icon" type="button" aria-label="Stäng">✕</button>
               </div>
-              <div id="objModalTopControls" class="obj-modal-topcontrols">
-                <div class="obj-modal-kind">
-                  <button id="btnObjModalBall" class="btn btn-mini btn-toggle" type="button">● Boll (PHYSBALL)</button>
-                  <button id="btnObjModalBox" class="btn btn-mini btn-toggle" type="button">■ Låda (PHYSBOX)</button>
+              <div class="obj-modal-scroll">
+                <div id="objModalTopControls" class="obj-modal-topcontrols">
+                  <div class="obj-modal-kind">
+                    <button id="btnObjModalBall" class="btn btn-mini btn-toggle" type="button">● Boll (PHYSBALL)</button>
+                    <button id="btnObjModalBox" class="btn btn-mini btn-toggle" type="button">■ Låda (PHYSBOX)</button>
+                  </div>
+                  <label class="obj-modal-enable">
+                    <input id="objModalEnabled" type="checkbox" checked />
+                    <span>Aktiv / Synlig i scenen</span>
+                  </label>
                 </div>
-                <label class="obj-modal-enable">
-                  <input id="objModalEnabled" type="checkbox" checked />
-                  <span>Aktiv / Synlig i scenen</span>
-                </label>
+                <div id="objModalFields" class="obj-modal-fields"></div>
+                <div id="objModalActivities" class="obj-modal-activities hidden"></div>
               </div>
-              <div id="objModalFields" class="obj-modal-fields"></div>
-              <div id="objModalActivities" class="obj-modal-activities hidden"></div>
               <pre id="objModalCodePreview" class="obj-modal-preview"></pre>
               <div class="obj-modal-footer">
                 <button id="btnObjModalSave" class="btn btn-accent" type="button">▶ Spara &amp; Kör</button>
-                <button id="btnObjModalDelete" class="btn btn-danger" type="button">🗑 Ta bort objekt</button>
+                <button id="btnObjModalDelete" class="btn btn-danger" type="button">🗑 Ta bort</button>
                 <button id="btnObjModalCancel" class="btn" type="button">Stäng</button>
               </div>
             </div>

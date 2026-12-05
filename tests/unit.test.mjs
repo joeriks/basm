@@ -2028,6 +2028,14 @@ test('cmd_editor parses zero-parameter instructions, classic BASIC keywords, com
   const hitCircle = parseCommandAtColumn(mixed, 9);
   assert.ok(hitLabel && hitLabel.isLabel === true && hitLabel.cmd === 'GRAFIK:');
   assert.ok(hitCircle && !hitCircle.isLabel && hitCircle.cmd === 'CIRCLE');
+
+  // Active-line fallback pattern used when syncing properties side card to cursor row
+  const resolveCursorLine = (line, col) => parseCommandAtColumn(line, col) || parseCommandAtColumn(line, null);
+  assert.equal(resolveCursorLine('PSTEP 1', 7)?.cmd, 'PSTEP');
+  assert.equal(resolveCursorLine(mixed, 2)?.cmd, 'GRAFIK:');
+  assert.equal(resolveCursorLine(mixed, 9)?.cmd, 'CIRCLE');
+  assert.equal(resolveCursorLine('', 0), null);
+  assert.equal(resolveCursorLine('X = X + 1', 4), null);
 });
 
 test('WASM live physics transform exports (getPhysBodyActive/X/Y/AngleDeg) reflect simulated body state', async () => {

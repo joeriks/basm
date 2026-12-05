@@ -605,6 +605,8 @@ class BasicTerminalApp {
     if (isPhysObj) {
       this.selectedObjLineIndex = lineIndex;
     }
+    const lineText = this.termEditor.lines[lineIndex] || '';
+    const syncKey = `${lineIndex}\0${lineText}\0${parsed.cmd}\0${parsed.stmtStart ?? -1}`;
     this._objModalState = {
       lineIndex,
       lineNum: parsed.lineNum,
@@ -615,14 +617,105 @@ class BasicTerminalApp {
       parsed,
       values: { ...parsed.values },
       exprKeys: new Set(parsed.exprKeys || []),
+      _syncKey: syncKey,
     };
     this.renderObjectEditorModalFields();
     this.objEditorModalEl.classList.remove('hidden');
+    if (this.termEditor.row !== lineIndex) {
+      this.termEditor.setCursor(lineIndex, Math.max(0, parsed.stmtStart || 0), false);
+      this.renderEditMode();
+    }
     if (focusActivities && this.objModalActivitiesEl && !this.objModalActivitiesEl.classList.contains('hidden')) {
-      this.objModalActivitiesEl.scrollIntoView({ block: 'nearest' });
+      this.objModalActivitiesEl.scrollIntoView({ block: 'start' });
       const selEl = this.objModalActivitiesEl.querySelector('.obj-act-select');
       if (selEl) selEl.focus();
     }
+  }
+
+  renderEmptyLinePropertiesCard(row, lineText, syncKey) {
+    if (!this.objEditorModalEl || !this.objModalFieldsEl) return;
+    const trimmed = String(lineText || '').trim();
+    this._objModalState = {
+      lineIndex: row,
+      lineNum: null,
+      cmd: '',
+      schema: { title: '', desc: '', infoOnly: true, params: [] },
+      enabled: true,
+      isSingleStmt: true,
+      parsed: null,
+      values: {},
+      exprKeys: new Set(),
+      _syncKey: syncKey,
+    };
+    if (this.objModalTitleEl) {
+      this.objModalTitleEl.textContent = trimmed ? `Rad #${row + 1}` : `Tom rad #${row + 1}`;
+    }
+    if (this.objModalSubEl) {
+      this.objModalSubEl.textContent = 'Aktuell markerad rad i koden';
+    }
+    if (this.objModalTopControlsEl) {
+      this.objModalTopControlsEl.classList.add('hidden');
+    }
+    if (this.objModalActivitiesEl) {
+      this.objModalActivitiesEl.classList.add('hidden');
+      this.objModalActivitiesEl.innerHTML = '';
+    }
+    if (this.btnObjModalSave) this.btnObjModalSave.classList.add('hidden');
+    if (this.btnObjModalDelete) this.btnObjModalDelete.classList.add('hidden');
+    if (this.objModalCodePreviewEl) {
+      this.objModalCodePreviewEl.classList.toggle('hidden', !trimmed);
+      this.objModalCodePreviewEl.textContent = lineText || '';
+    }
+    this.objModalFieldsEl.innerHTML = '';
+    const infoBox = document.createElement('div');
+    infoBox.className = 'obj-modal-info';
+    const p = document.createElement('p');
+    p.textContent = trimmed
+      ? 'Den här raden innehåller ett variabeluttryck eller en tilldelning utan redigerbara kommandoparametrar.'
+      : 'Den här raden är tom. Skriv ett BASIC-kommando eller flytta markören till en annan rad för att visa dess parametrar.';
+    infoBox.appendChild(p);
+    this.objModalFieldsEl.appendChild(infoBox);
+  }
+
+  syncPropertiesCardToCursor() {
+    if (
+      !this.objEditorModalEl ||
+      this.objEditorModalEl.classList.contains('hidden') ||
+      !this.termEditor
+    ) {
+      return;
+    }
+    if (document.activeElement && this.objEditorModalEl.contains(document.activeElement)) {
+      return;
+    }
+    const { row, col, lines } = this.termEditor;
+    const lineText = lines[row] || '';
+    const parsed = parseCommandAtColumn(lineText, col) || parseCommandAtColumn(lineText, null);
+    const syncKey = `${row}\0${lineText}\0${parsed ? parsed.cmd : ''}\0${parsed ? parsed.stmtStart ?? -1 : -1}`;
+    if (this._objModalState && this._objModalState._syncKey === syncKey) {
+      return;
+    }
+    if (!parsed) {
+      this.renderEmptyLinePropertiesCard(row, lineText, syncKey);
+      return;
+    }
+    const isPhysObj = parsed.cmd === 'PHYSBALL' || parsed.cmd === 'PHYSBOX';
+    if (isPhysObj) {
+      this.selectedObjLineIndex = row;
+    }
+    this._objModalState = {
+      lineIndex: row,
+      lineNum: parsed.lineNum,
+      cmd: parsed.cmd,
+      schema: parsed.schema,
+      enabled: parsed.enabled,
+      isSingleStmt: parsed.isSingleStmt,
+      parsed,
+      values: { ...parsed.values },
+      exprKeys: new Set(parsed.exprKeys || []),
+      _syncKey: syncKey,
+    };
+    this.renderObjectEditorModalFields();
   }
 
   closeObjectEditorModal() {
@@ -903,7 +996,7 @@ class BasicTerminalApp {
 
     const hdr = document.createElement('div');
     hdr.className = 'obj-act-header';
-    hdr.innerHTML = `<span>⚡ Aktiviteter på objekt #${objId} (rörelse &amp; rotation)</span><span>${acts.length} st</span>`;
+    hdr.innerHTML = `<span>⚡ Aktiviteter (#${objId})</span><span>${acts.length} st</span>`;
     this.objModalActivitiesEl.appendChild(hdr);
 
     const listEl = document.createElement('div');
@@ -967,9 +1060,9 @@ class BasicTerminalApp {
     const sel = document.createElement('select');
     sel.className = 'obj-act-select';
     for (const [val, txt] of [
-      ['move', '→ Skjut iväg (startfart i riktning · PHYSMOVE)'],
-      ['drive', '⇒ Konstant motorrörelse (PHYSDRIVE)'],
-      ['patrol', '⇄ Patrull fram & tillbaka (PHYSDRIVE)'],
+      ['move', '→ Skjut iväg (PHYSMOVE)'],
+      ['drive', '⇒ Konstant motor (PHYSDRIVE)'],
+      ['patrol', '⇄ Patrull fram/tillbaka (PHYSDRIVE)'],
       ['spin', '↻ Kontinuerlig rotation (PHYSSPIN)'],
     ]) {
       const opt = document.createElement('option');
@@ -2373,6 +2466,7 @@ class BasicTerminalApp {
     }
     this.renderConsoleObjects();
     this.updateEditStatusBar();
+    this.syncPropertiesCardToCursor();
   }
 
   async copyTextToClipboard(text, label = 'kod') {
