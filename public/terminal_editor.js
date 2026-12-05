@@ -41,8 +41,31 @@ export const HOTRELOAD_CODE = {
   RESTARTED: 3,
 };
 
+export const DEFAULT_CONSOLE_STARTER = [
+  '10 REM 320X200 KONSOL-DEMOKOD (PILAR/WASD STYR BOLLEN)',
+  '20 X=160: Y=105: S=0',
+  '30 GCLS 1',
+  '40 FRECT 0,170,320,30,3',
+  '50 LINE 0,170,319,170,11',
+  '60 FCIRCLE 265,36,18,10: CIRCLE 265,36,21,9',
+  '70 FTRI 35,170,85,115,135,170,5',
+  '80 FCIRCLE X,Y,10,12: CIRCLE X,Y,10,7',
+  '90 GTEXT 8,8,"KONSOL 320X200 · STYR MED PILAR/WASD",7,1',
+  '100 VSYNC 33',
+  '110 K$=INKEY$',
+  '120 IF K$="A" OR K$="a" THEN X=X-4',
+  '130 IF K$="D" OR K$="d" THEN X=X+4',
+  '140 IF K$="W" OR K$="w" THEN Y=Y-4',
+  '150 IF K$="S" OR K$="s" THEN Y=Y+4',
+  '160 GOTO 30',
+].join('\n');
+
 export function shouldAutoRunOnHotReload({ hotReloadEnabled, workspaceMode, loadedLineCount }) {
-  return Boolean(hotReloadEnabled && workspaceMode === 'split' && Number(loadedLineCount) > 0);
+  return Boolean(
+    hotReloadEnabled &&
+      (workspaceMode === 'split' || workspaceMode === 'console') &&
+      Number(loadedLineCount) > 0
+  );
 }
 
 export function clampSplitPercent(pct) {

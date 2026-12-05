@@ -100,6 +100,16 @@ export class WasmBasicHarness {
     return { status, out };
   }
 
+  getGfxPixelRgba(x, y) {
+    const w = this.exports.getGfxWidth();
+    const h = this.exports.getGfxHeight();
+    if (x < 0 || x >= w || y < 0 || y >= h) return null;
+    const ptr = this.exports.getGfxBufPtr();
+    const view = new Uint8Array(this.memory.buffer, ptr, w * h * 4);
+    const off = (y * w + x) * 4;
+    return [view[off], view[off + 1], view[off + 2], view[off + 3]];
+  }
+
   exportProgram() {
     const len = this.exports.exportProgramSource();
     if (len <= 0) return '';

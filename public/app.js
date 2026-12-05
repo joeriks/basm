@@ -15,6 +15,7 @@ import {
   clampSplitPercent,
   EDITOR_HOT_RELOAD_DEBOUNCE_MS,
   HOTRELOAD_CODE,
+  DEFAULT_CONSOLE_STARTER,
   shouldAutoRunOnHotReload,
 } from './terminal_editor.js';
 
@@ -29,6 +30,13 @@ const STATUS = {
 };
 
 const MAX_TERM_CHARS = 90000;
+
+const GFX_PALETTE_HEX = [
+  '#0a0c12', '#1d2b53', '#7e2553', '#008751',
+  '#ab5236', '#5f574f', '#c2c3c7', '#fff1e8',
+  '#ff004d', '#ffa300', '#ffec27', '#00e436',
+  '#29adff', '#83769c', '#ff77a8', '#ffccaa',
+];
 
 class BellSynth {
   constructor() {
@@ -147,6 +155,7 @@ class BasicTerminalApp {
     this.btnExamples = document.getElementById('btnExamples');
     this.btnEditMode = document.getElementById('btnEditMode');
     this.btnSplitMode = document.getElementById('btnSplitMode');
+    this.btnConsoleMode = document.getElementById('btnConsoleMode');
     this.btnEditor = document.getElementById('btnEditor');
     this.btnRun = document.getElementById('btnRun');
     this.btnBreak = document.getElementById('btnBreak');
@@ -193,6 +202,61 @@ class BasicTerminalApp {
     this.termEditorViewport = document.getElementById('termEditorViewport');
     this.termEditorPos = document.getElementById('termEditorPos');
     this.termEditorMsg = document.getElementById('termEditorMsg');
+
+    this.consoleStageEl = document.getElementById('consoleStage');
+    this.gfxCanvas = document.getElementById('gfxCanvas');
+    this.consolePaletteEl = document.getElementById('consolePalette');
+    this.consoleLogEl = document.getElementById('consoleLog');
+    this.gfxCtx = this.gfxCanvas ? this.gfxCanvas.getContext('2d') : null;
+    this.gfxImageData = null;
+    this.initConsolePalette();
+  }
+
+  initConsolePalette() {
+    if (!this.consolePaletteEl) return;
+    this.consolePaletteEl.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < GFX_PALETTE_HEX.length; i++) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'console-swatch';
+      chip.title = `Färg ${i} (${GFX_PALETTE_HEX[i]}) — klicka för att infoga i kod`;
+      const dot = document.createElement('span');
+      dot.className = 'console-swatch-dot';
+      dot.style.background = GFX_PALETTE_HEX[i];
+      const lbl = document.createElement('span');
+      lbl.textContent = String(i);
+      chip.appendChild(dot);
+      chip.appendChild(lbl);
+      chip.addEventListener('click', () => {
+        if (this.workspaceMode === 'console' && this.termEditor) {
+          this.termEditor.insertText(String(i));
+          this.editConfirmDiscard = false;
+          this.renderEditMode();
+          this.scheduleEditorHotReload();
+          if (this.terminalEditorEl) this.terminalEditorEl.focus();
+        }
+      });
+      frag.appendChild(chip);
+    }
+    this.consolePaletteEl.appendChild(frag);
+  }
+
+  blitGfxCanvas() {
+    if (!this.wasm || !this.gfxCanvas || !this.gfxCtx) return;
+    if (typeof this.wasm.getGfxBufPtr !== 'function') return;
+    if (typeof this.wasm.isGfxDirty === 'function' && this.wasm.isGfxDirty() === 0 && this.gfxImageData) {
+      return;
+    }
+    const w = typeof this.wasm.getGfxWidth === 'function' ? this.wasm.getGfxWidth() : 320;
+    const h = typeof this.wasm.getGfxHeight === 'function' ? this.wasm.getGfxHeight() : 200;
+    const ptr = this.wasm.getGfxBufPtr();
+    if (!this.gfxImageData || this.gfxImageData.width !== w || this.gfxImageData.height !== h) {
+      this.gfxImageData = this.gfxCtx.createImageData(w, h);
+    }
+    const src = new Uint8ClampedArray(this.memory.buffer, ptr, w * h * 4);
+    this.gfxImageData.data.set(src);
+    this.gfxCtx.putImageData(this.gfxImageData, 0, 0);
   }
 
   applySavedPrefs() {
@@ -425,6 +489,7 @@ class BasicTerminalApp {
     if (this.wasm.getScreenClearedFlag() !== 0) {
       this.clearTerminalScreen();
     }
+    this.blitGfxCanvas();
     const len = this.wasm.getOutBufLen();
     if (len <= 0) return '';
     const ptr = this.wasm.getOutBufPtr();
@@ -458,12 +523,19 @@ class BasicTerminalApp {
       this.termText = this.termText.slice(this.termText.length - MAX_TERM_CHARS);
     }
     this.outputEl.textContent = this.termText;
+    if (this.consoleLogEl) {
+      this.consoleLogEl.textContent = this.termText.split('\n').slice(-6).join('\n');
+      this.consoleLogEl.scrollTop = this.consoleLogEl.scrollHeight;
+    }
     this.scrollToBottom();
   }
 
   clearTerminalScreen() {
     this.termText = '';
     this.outputEl.textContent = '';
+    if (this.consoleLogEl) {
+      this.consoleLogEl.textContent = '';
+    }
   }
 
   scrollToBottom() {
@@ -676,7 +748,11 @@ class BasicTerminalApp {
       this.cursorPos = 0;
       this.renderInputLine();
       if (!this.isEditorFocused()) {
-        this.stageEl.focus();
+        if (this.workspaceMode === 'console' && this.consoleStageEl) {
+          this.consoleStageEl.focus();
+        } else {
+          this.stageEl.focus();
+        }
       }
       return;
     }
@@ -899,7 +975,7 @@ class BasicTerminalApp {
       this.editFlashMsg = '⚡ WASM Hotreload: väntar på giltigt radnummer';
     } else {
       this.editFlashMsg =
-        this.workspaceMode === 'split'
+        this.workspaceMode === 'split' || this.workspaceMode === 'console'
           ? `⚡ WASM Hotreload: körs live (${count} rader)`
           : `⚡ WASM Hotreload: uppdaterad (${count} rader)`;
     }
@@ -907,7 +983,7 @@ class BasicTerminalApp {
   }
 
   setWorkspaceMode(mode, { force = false, preserveBuffer = false, focusTarget = null } = {}) {
-    if (mode !== 'terminal' && mode !== 'edit' && mode !== 'split') return;
+    if (mode !== 'terminal' && mode !== 'edit' && mode !== 'split' && mode !== 'console') return;
 
     const wasEditorOpen = this.workspaceMode !== 'terminal';
     const nextEditorOpen = mode !== 'terminal';
@@ -928,7 +1004,13 @@ class BasicTerminalApp {
         this.updateAutocomplete();
       }
       if (!wasEditorOpen && !preserveBuffer) {
-        const src = this.wasm ? this.exportWasmProgram() : '';
+        let src = this.wasm ? this.exportWasmProgram() : '';
+        if (mode === 'console' && this.wasm && this.wasm.getLineCount() === 0) {
+          src = DEFAULT_CONSOLE_STARTER;
+          const len = this.writeInBuf(src);
+          this.wasm.loadProgram(len);
+          this.syncEditorFromWasm();
+        }
         this.termEditor.loadText(src);
         this._editorPrevRow = -1;
       }
@@ -952,15 +1034,22 @@ class BasicTerminalApp {
     if (this.workspaceShell) {
       this.workspaceShell.classList.toggle('mode-edit', mode === 'edit');
       this.workspaceShell.classList.toggle('mode-split', mode === 'split');
+      this.workspaceShell.classList.toggle('mode-console', mode === 'console');
     }
     if (this.terminalEditorEl) {
       this.terminalEditorEl.setAttribute('aria-hidden', String(!nextEditorOpen));
+    }
+    if (this.consoleStageEl) {
+      this.consoleStageEl.setAttribute('aria-hidden', String(mode !== 'console'));
     }
     if (this.btnEditMode) {
       this.btnEditMode.classList.toggle('active', mode === 'edit');
     }
     if (this.btnSplitMode) {
       this.btnSplitMode.classList.toggle('active', mode === 'split');
+    }
+    if (this.btnConsoleMode) {
+      this.btnConsoleMode.classList.toggle('active', mode === 'console');
     }
     if (this.btnTermEditToggleSplit) {
       this.btnTermEditToggleSplit.textContent = mode === 'edit' ? '◫ Split' : '⛶ Hel';
@@ -976,12 +1065,17 @@ class BasicTerminalApp {
     } else {
       this.renderInputLine();
     }
+    if (mode === 'console') {
+      this.blitGfxCanvas();
+    }
 
     requestAnimationFrame(() => this.syncTerminalGeometry());
 
     const target = focusTarget || (nextEditorOpen ? 'editor' : 'terminal');
     if (target === 'editor' && this.terminalEditorEl) {
       this.terminalEditorEl.focus();
+    } else if (target === 'console' && this.consoleStageEl) {
+      this.consoleStageEl.focus();
     } else if (this.stageEl) {
       this.stageEl.focus();
     }
@@ -1000,6 +1094,10 @@ class BasicTerminalApp {
       } else if (this.workspaceMode === 'split') {
         this.renderEditMode();
         this.stageEl.focus();
+      } else if (this.workspaceMode === 'console') {
+        this.clearTerminalScreen();
+        this.renderEditMode();
+        if (this.consoleStageEl) this.consoleStageEl.focus();
       }
       if (this.termText.length > 0 && !this.termText.endsWith('\n')) {
         this.appendOutput('\n');
@@ -1178,7 +1276,11 @@ class BasicTerminalApp {
       } else {
         this.showReadyPrompt();
       }
-      this.stageEl.focus();
+      if (this.workspaceMode === 'console' && this.consoleStageEl) {
+        this.consoleStageEl.focus();
+      } else if (this.workspaceMode !== 'edit') {
+        this.stageEl.focus();
+      }
     } catch (err) {
       this.appendOutput(`\n?Kunde inte ladda ${entry.filename}: ${err.message}\n`);
       this.showReadyPrompt();
@@ -1409,6 +1511,11 @@ class BasicTerminalApp {
 
     if (upper === 'SPLIT') {
       this.setWorkspaceMode('split');
+      return;
+    }
+
+    if (upper === 'CONSOLE' || upper === 'GFX') {
+      this.setWorkspaceMode('console');
       return;
     }
 
@@ -1688,6 +1795,31 @@ class BasicTerminalApp {
     this.syncFullscreenState();
   }
 
+  pushInteractiveKey(e) {
+    const st = this.wasm ? this.wasm.getStatus() : STATUS.IDLE;
+    if (
+      (st === STATUS.RUNNING || st === STATUS.SLEEPING) &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      typeof this.wasm.pushKey === 'function'
+    ) {
+      let code = 0;
+      if (e.key === 'ArrowUp') code = 87;
+      else if (e.key === 'ArrowDown') code = 83;
+      else if (e.key === 'ArrowLeft') code = 65;
+      else if (e.key === 'ArrowRight') code = 68;
+      else if (e.key === 'Enter') code = 13;
+      else if (e.key.length === 1) code = e.key.toUpperCase().charCodeAt(0);
+      if (code > 0) {
+        e.preventDefault();
+        this.wasm.pushKey(code);
+        return true;
+      }
+    }
+    return false;
+  }
+
   bindEvents() {
     // Focus terminal stage on click
     this.stageEl.addEventListener('mousedown', (e) => {
@@ -1709,7 +1841,7 @@ class BasicTerminalApp {
         if (this.workspaceMode === 'edit') {
           this.setWorkspaceMode('terminal');
         } else {
-          this.setWorkspaceMode('edit', { preserveBuffer: this.workspaceMode === 'split' });
+          this.setWorkspaceMode('edit', { preserveBuffer: this.workspaceMode !== 'terminal' });
         }
         return;
       }
@@ -1718,18 +1850,33 @@ class BasicTerminalApp {
         if (this.workspaceMode === 'split') {
           this.setWorkspaceMode('terminal');
         } else {
-          this.setWorkspaceMode('split', { preserveBuffer: this.workspaceMode === 'edit' });
+          this.setWorkspaceMode('split', { preserveBuffer: this.workspaceMode !== 'terminal' });
         }
         return;
       }
-      if (e.key === 'F6' && this.workspaceMode === 'split' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.key === 'F4' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
-        const inEditor =
-          this.terminalEditorEl &&
-          (document.activeElement === this.terminalEditorEl ||
-            this.terminalEditorEl.contains(document.activeElement));
-        if (inEditor) this.stageEl.focus();
-        else if (this.terminalEditorEl) this.terminalEditorEl.focus();
+        if (this.workspaceMode === 'console') {
+          this.setWorkspaceMode('terminal');
+        } else {
+          this.setWorkspaceMode('console', { preserveBuffer: this.workspaceMode !== 'terminal' });
+        }
+        return;
+      }
+      if (
+        e.key === 'F6' &&
+        (this.workspaceMode === 'split' || this.workspaceMode === 'console') &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey
+      ) {
+        e.preventDefault();
+        if (this.isEditorFocused()) {
+          if (this.workspaceMode === 'console' && this.consoleStageEl) this.consoleStageEl.focus();
+          else this.stageEl.focus();
+        } else if (this.terminalEditorEl) {
+          this.terminalEditorEl.focus();
+        }
         return;
       }
       if (e.key === 'F5' && this.workspaceMode !== 'terminal' && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -1788,11 +1935,11 @@ class BasicTerminalApp {
         }
       }
       if (e.key === 'Escape') {
-        const inEditor =
-          this.terminalEditorEl &&
-          (document.activeElement === this.terminalEditorEl ||
-            this.terminalEditorEl.contains(document.activeElement));
-        if (this.workspaceMode === 'edit' || (this.workspaceMode === 'split' && inEditor)) {
+        const inEditor = this.isEditorFocused();
+        if (
+          this.workspaceMode === 'edit' ||
+          ((this.workspaceMode === 'split' || this.workspaceMode === 'console') && inEditor)
+        ) {
           e.preventDefault();
           this.setWorkspaceMode('terminal');
           return;
@@ -1826,6 +1973,7 @@ class BasicTerminalApp {
         if (
           e.key === 'F2' ||
           e.key === 'F3' ||
+          e.key === 'F4' ||
           e.key === 'F5' ||
           e.key === 'F6' ||
           e.key === 'F11' ||
@@ -1892,6 +2040,22 @@ class BasicTerminalApp {
       });
     }
 
+    // 320x200 graphics console keyboard & focus handlers
+    if (this.consoleStageEl) {
+      this.consoleStageEl.addEventListener('mousedown', () => {
+        this.consoleStageEl.focus();
+      });
+      this.consoleStageEl.addEventListener('keydown', (e) => {
+        this.bell.unlock();
+        if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'c') {
+          e.preventDefault();
+          this.handleBreak();
+          return;
+        }
+        this.pushInteractiveKey(e);
+      });
+    }
+
     // Terminal typing handler
     this.stageEl.addEventListener('keydown', (e) => {
       this.bell.unlock();
@@ -1913,27 +2077,7 @@ class BasicTerminalApp {
         }
       }
 
-      const st = this.wasm ? this.wasm.getStatus() : STATUS.IDLE;
-      if (
-        (st === STATUS.RUNNING || st === STATUS.SLEEPING) &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        !e.metaKey &&
-        typeof this.wasm.pushKey === 'function'
-      ) {
-        let code = 0;
-        if (e.key === 'ArrowUp') code = 87;
-        else if (e.key === 'ArrowDown') code = 83;
-        else if (e.key === 'ArrowLeft') code = 65;
-        else if (e.key === 'ArrowRight') code = 68;
-        else if (e.key === 'Enter') code = 13;
-        else if (e.key.length === 1) code = e.key.toUpperCase().charCodeAt(0);
-        if (code > 0) {
-          e.preventDefault();
-          this.wasm.pushKey(code);
-          return;
-        }
-      }
+      if (this.pushInteractiveKey(e)) return;
 
       const active = this.promptVisible || (this.wasm && this.wasm.getStatus() === STATUS.NEED_INPUT);
       if (!active) return;
@@ -2158,7 +2302,7 @@ class BasicTerminalApp {
         if (this.workspaceMode === 'edit') {
           this.setWorkspaceMode('terminal');
         } else {
-          this.setWorkspaceMode('edit', { preserveBuffer: this.workspaceMode === 'split' });
+          this.setWorkspaceMode('edit', { preserveBuffer: this.workspaceMode !== 'terminal' });
         }
       });
     }
@@ -2167,7 +2311,16 @@ class BasicTerminalApp {
         if (this.workspaceMode === 'split') {
           this.setWorkspaceMode('terminal');
         } else {
-          this.setWorkspaceMode('split', { preserveBuffer: this.workspaceMode === 'edit' });
+          this.setWorkspaceMode('split', { preserveBuffer: this.workspaceMode !== 'terminal' });
+        }
+      });
+    }
+    if (this.btnConsoleMode) {
+      this.btnConsoleMode.addEventListener('click', () => {
+        if (this.workspaceMode === 'console') {
+          this.setWorkspaceMode('terminal');
+        } else {
+          this.setWorkspaceMode('console', { preserveBuffer: this.workspaceMode !== 'terminal' });
         }
       });
     }
@@ -2206,7 +2359,7 @@ class BasicTerminalApp {
     if (this.splitResizer && this.workspaceShell) {
       let dragging = false;
       this.splitResizer.addEventListener('mousedown', (e) => {
-        if (this.workspaceMode !== 'split') return;
+        if (this.workspaceMode !== 'split' && this.workspaceMode !== 'console') return;
         e.preventDefault();
         dragging = true;
         this.splitResizer.classList.add('dragging');

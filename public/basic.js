@@ -25,6 +25,10 @@ export async function instantiate(module, imports = {}) {
       // assembly/index/getOutBufPtr() => usize
       return exports.getOutBufPtr() >>> 0;
     },
+    getGfxBufPtr() {
+      // assembly/index/getGfxBufPtr() => usize
+      return exports.getGfxBufPtr() >>> 0;
+    },
   }, exports);
   function __liftString(pointer) {
     if (!pointer) return null;

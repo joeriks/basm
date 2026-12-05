@@ -23,13 +23,16 @@
           Spelbibliotek <span class="badge" id="gameCountBadge">108</span>
         </button>
         <button id="btnExamples" class="btn" type="button" title="Visa våra nya exempelprogram (Ctrl+J)">
-          Nya exempel <span class="badge" id="exampleCountBadge">2</span>
+          Nya exempel <span class="badge" id="exampleCountBadge">3</span>
         </button>
         <button id="btnEditMode" class="btn btn-toggle" type="button" title="Öppna fullskärms-redigeringsläge (F2 eller EDIT)">
           ✎ Redigera
         </button>
         <button id="btnSplitMode" class="btn btn-toggle" type="button" title="Delad vy: körläge till vänster och redigering till höger (F3 eller SPLIT)">
           ◫ Split
+        </button>
+        <button id="btnConsoleMode" class="btn btn-toggle" type="button" title="Konsol-läge (split): 320×200 pixlar bit-grafik till vänster och redigering till höger (F4 eller CONSOLE)">
+          ▣ Konsol 320×200
         </button>
         <button id="btnEditor" class="btn" type="button" title="Öppna sidoredigerare för .BAS-filer (Ctrl+E)">
           Redigerare
@@ -88,6 +91,25 @@
         <!-- Hidden mobile/IME input helper so touch & dead-key layouts also work -->
         <textarea id="mobileInput" class="sr-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true"></textarea>
       </main>
+
+      <!-- 320x200 Bit-Graphics Console Stage (Left pane in Console split mode) -->
+      <section id="consoleStage" class="console-stage" tabindex="0" aria-hidden="true" aria-label="320×200 grafik-konsol">
+        <div class="console-header">
+          <span class="console-title">KONSOL 320×200 · 16 FÄRGER</span>
+          <span class="console-hint">Pilar/WASD styr · F5 kör · F6 byt ruta</span>
+        </div>
+        <div class="console-screen-wrap">
+          <canvas id="gfxCanvas" class="gfx-canvas" width="320" height="200"></canvas>
+          <div class="crt-overlay" aria-hidden="true"></div>
+        </div>
+        <div id="consolePalette" class="console-palette" aria-label="16-färgspalett"></div>
+        <div class="console-cheatsheet">
+          <span>GCLS</span><span>COLOR fg,bg</span><span>PSET x,y,c</span><span>LINE x1,y1,x2,y2,c</span>
+          <span>RECT/FRECT x,y,w,h,c</span><span>CIRCLE/FCIRCLE x,y,r,c</span><span>TRI/FTRI</span>
+          <span>GTEXT x,y,s$,c,sc</span><span>PALETTE c,r,g,b</span><span>VSYNC ms</span><span>POINT(x,y)</span>
+        </div>
+        <pre id="consoleLog" class="console-log"></pre>
+      </section>
 
       <div id="splitResizer" class="split-resizer" role="separator" aria-orientation="vertical" title="Dra för att ändra bredd (dubbelklicka för 50/50)"></div>
 

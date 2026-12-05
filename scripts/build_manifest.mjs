@@ -14,6 +14,11 @@ const EXAMPLE_META = {
     description: 'POV-bilspel i 3D-perspektiv: svängar, mottrafik, hastighet och ratt i enkel ASCII',
     dialect: 'BASIC-WASM (INKEY$)',
   },
+  'konsoldemo.bas': {
+    title: 'KONSOLDEMO',
+    description: '320×200 bit-grafik konsoldemo: rymdflygning, planet, stjärnor och kristaller',
+    dialect: 'BASIC-WASM (GFX 320×200)',
+  },
 };
 
 function cleanStaleBasFiles(dir, keepSet) {

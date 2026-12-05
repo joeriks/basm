@@ -131,6 +131,36 @@ declare namespace __AdaptedExports {
    */
   export function getScreenClearedFlag(): number;
   /**
+   * assembly/index/getGfxWidth
+   * @returns `i32`
+   */
+  export function getGfxWidth(): number;
+  /**
+   * assembly/index/getGfxHeight
+   * @returns `i32`
+   */
+  export function getGfxHeight(): number;
+  /**
+   * assembly/index/getGfxBufPtr
+   * @returns `usize`
+   */
+  export function getGfxBufPtr(): number;
+  /**
+   * assembly/index/isGfxDirty
+   * @returns `i32`
+   */
+  export function isGfxDirty(): number;
+  /**
+   * assembly/index/isGfxActive
+   * @returns `i32`
+   */
+  export function isGfxActive(): number;
+  /**
+   * assembly/index/clearGfx
+   * @param color `i32`
+   */
+  export function clearGfx(color: number): void;
+  /**
    * assembly/index/exportProgramSource
    * @returns `i32`
    */

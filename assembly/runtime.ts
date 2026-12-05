@@ -153,6 +153,7 @@ import {
 
 import { formatPrintUsing } from "./print_using";
 import { VfsManager } from "./vfs";
+import { GfxBuffer } from "./gfx";
 import {
   ensureNumArray,
   ensureStrArray,
@@ -315,6 +316,7 @@ export class BasicVM {
   // Real-time non-blocking key queue for INKEY$
   keyQueue: Array<i32>;
   lastHotReloadChangedLines: i32;
+  gfx: GfxBuffer;
 
   constructor() {
     this.program = new Array<ProgramLine>();
@@ -377,6 +379,7 @@ export class BasicVM {
     this.charInputQueue = new Array<i32>();
     this.keyQueue = new Array<i32>();
     this.lastHotReloadChangedLines = 0;
+    this.gfx = new GfxBuffer();
   }
 
   init(): void {
@@ -393,6 +396,7 @@ export class BasicVM {
     this.vt05HomePending = false;
     this.keyQueue = new Array<i32>();
     this.lastHotReloadChangedLines = 0;
+    this.gfx.reset();
     this.status = STATUS_IDLE;
   }
 
@@ -558,6 +562,7 @@ export class BasicVM {
     this.charInputQueue = new Array<i32>();
     this.keyQueue = new Array<i32>();
     this.vt05HomePending = false;
+    this.gfx.reset();
   }
 
   flushPendingVt05Home(): void {
@@ -1184,6 +1189,12 @@ export class BasicVM {
       }
       if (first.kw == KW_CLS) {
         this.screenClearedFlag = 1;
+        if (toks.length > 2 && toks[1].kind != TK_SEP) {
+          const c = <i32>Math.trunc(this.evalExpr(toks, 1, -2).num);
+          this.gfx.clear(c);
+        } else if (this.gfx.active) {
+          this.gfx.clear(this.gfx.bgColor);
+        }
         this.status = STATUS_IDLE;
         return this.status;
       }
@@ -1893,6 +1904,9 @@ export class BasicVM {
     if (name == "LOG") return Value.fromNum(a0 <= 0.0 ? 0.0 : Math.log(a0));
     if (name == "CLG" || name == "LOG10") return Value.fromNum(a0 <= 0.0 ? 0.0 : Math.log10(a0));
     if (name == "PEEK") return Value.fromNum(0.0);
+    if (name == "POINT" && !this.numArrays.has("POINT")) {
+      return Value.fromNum(<f64>this.gfx.getPixel(<i32>Math.trunc(a0), <i32>Math.trunc(a1)));
+    }
     if (name == "FRE") return Value.fromNum(65536.0);
     if (name == "TIME" || name == "TIM") return Value.fromNum(Math.floor(hostTimeMs() / 1000.0) % 86400.0);
     if (name == "LEN") return Value.fromNum(<f64>s0.length);
@@ -2489,6 +2503,12 @@ export class BasicVM {
         this.outBuf = "";
         this.printCol = 0;
         this.vt05HomePending = false;
+        if (start + 1 < end) {
+          const c = <i32>Math.trunc(this.evalExpr(toks, start + 1, lineIdx).num);
+          this.gfx.clear(c);
+        } else if (this.gfx.active) {
+          this.gfx.clear(this.gfx.bgColor);
+        }
         return;
       }
       if (kw == KW_CLEAR) {
@@ -2653,8 +2673,178 @@ export class BasicVM {
       return;
     }
 
+    // 320x200 bit-graphics console commands (only when NOT an assignment)
+    if (t0.kind == TK_IDENT && this.tryExecGfxStatement(toks, start, end, lineIdx)) {
+      return;
+    }
+
     // Implicit LET / Assignment / MID$(...) = ...
     this.execAssignment(toks, start, end, lineIdx);
+  }
+
+  looksLikeGfxAssignment(toks: Array<Token>, start: i32, end: i32): bool {
+    if (start + 1 >= end) return false;
+    const t1 = toks[start + 1];
+    if (t1.kind == TK_OP && t1.text == "=") return true;
+    if (t1.kind == TK_COMMA) return true;
+    if (t1.kind == TK_LPAREN || t1.kind == TK_LBRACK) {
+      const openKind = t1.kind;
+      const closeKind = openKind == TK_LBRACK ? TK_RBRACK : TK_RPAREN;
+      let depth: i32 = 0;
+      let q = start + 1;
+      while (q < end) {
+        if (toks[q].kind == openKind) depth++;
+        else if (toks[q].kind == closeKind) {
+          depth--;
+          if (depth == 0) {
+            return q + 1 < end && toks[q + 1].kind == TK_OP && toks[q + 1].text == "=";
+          }
+        }
+        q++;
+      }
+    }
+    return false;
+  }
+
+  parseGfxArgs(toks: Array<Token>, p: i32, end: i32, lineIdx: i32, maxArgs: i32): Array<Value> {
+    const out = new Array<Value>();
+    while (p < end && out.length < maxArgs) {
+      if (toks[p].kind == TK_LPAREN) {
+        p++;
+        while (p < end && toks[p].kind != TK_RPAREN && out.length < maxArgs) {
+          const prevP = p;
+          out.push(this.evalExpr(toks, p, lineIdx));
+          p = this.exprPos;
+          if (p <= prevP) p = prevP + 1;
+          if (p < end && toks[p].kind == TK_COMMA) p++;
+        }
+        if (p < end && toks[p].kind == TK_RPAREN) p++;
+        if (p < end && (toks[p].kind == TK_COMMA || (toks[p].kind == TK_OP && toks[p].text == "-"))) {
+          p++;
+        }
+        continue;
+      }
+      const prevP = p;
+      out.push(this.evalExpr(toks, p, lineIdx));
+      p = this.exprPos;
+      if (p <= prevP) p = prevP + 1;
+      if (p < end && toks[p].kind == TK_COMMA) {
+        p++;
+      } else {
+        break;
+      }
+    }
+    return out;
+  }
+
+  tryExecGfxStatement(toks: Array<Token>, start: i32, end: i32, lineIdx: i32): bool {
+    if (this.looksLikeGfxAssignment(toks, start, end)) return false;
+    const cmd = toks[start].text;
+    const p = start + 1;
+
+    if (cmd == "GCLS") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 1);
+      const col = args.length >= 1 ? <i32>Math.trunc(args[0].num) : this.gfx.bgColor;
+      this.gfx.clear(col);
+      return true;
+    }
+    if (cmd == "COLOR") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      if (args.length >= 1) this.gfx.fgColor = <i32>Math.trunc(args[0].num) & 15;
+      if (args.length >= 2) this.gfx.bgColor = <i32>Math.trunc(args[1].num) & 15;
+      this.gfx.active = true;
+      return true;
+    }
+    if (cmd == "PSET" || cmd == "PLOT" || cmd == "PRESET") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 3);
+      const x = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const y = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const defC = cmd == "PRESET" ? this.gfx.bgColor : this.gfx.fgColor;
+      const c = args.length >= 3 ? <i32>Math.trunc(args[2].num) : defC;
+      this.gfx.pset(x, y, c);
+      return true;
+    }
+    if (cmd == "LINE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 5);
+      const x0 = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const y0 = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const x1 = args.length >= 3 ? <i32>Math.trunc(args[2].num) : x0;
+      const y1 = args.length >= 4 ? <i32>Math.trunc(args[3].num) : y0;
+      const c = args.length >= 5 ? <i32>Math.trunc(args[4].num) : this.gfx.fgColor;
+      this.gfx.line(x0, y0, x1, y1, c);
+      return true;
+    }
+    if (cmd == "RECT" || cmd == "BOX" || cmd == "FRECT" || cmd == "RECTF") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 5);
+      const x = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const y = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const w = args.length >= 3 ? <i32>Math.trunc(args[2].num) : 0;
+      const h = args.length >= 4 ? <i32>Math.trunc(args[3].num) : 0;
+      const c = args.length >= 5 ? <i32>Math.trunc(args[4].num) : this.gfx.fgColor;
+      if (cmd == "FRECT" || cmd == "RECTF") this.gfx.fillRect(x, y, w, h, c);
+      else this.gfx.rect(x, y, w, h, c);
+      return true;
+    }
+    if (cmd == "CIRCLE" || cmd == "FCIRCLE" || cmd == "CIRCLEF") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 4);
+      const cx = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const cy = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const r = args.length >= 3 ? <i32>Math.trunc(args[2].num) : 0;
+      const c = args.length >= 4 ? <i32>Math.trunc(args[3].num) : this.gfx.fgColor;
+      if (cmd == "FCIRCLE" || cmd == "CIRCLEF") this.gfx.fillCircle(cx, cy, r, c);
+      else this.gfx.circle(cx, cy, r, c);
+      return true;
+    }
+    if (cmd == "TRI" || cmd == "FTRI") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 7);
+      const x0 = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const y0 = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const x1 = args.length >= 3 ? <i32>Math.trunc(args[2].num) : 0;
+      const y1 = args.length >= 4 ? <i32>Math.trunc(args[3].num) : 0;
+      const x2 = args.length >= 5 ? <i32>Math.trunc(args[4].num) : 0;
+      const y2 = args.length >= 6 ? <i32>Math.trunc(args[5].num) : 0;
+      const c = args.length >= 7 ? <i32>Math.trunc(args[6].num) : this.gfx.fgColor;
+      if (cmd == "FTRI") this.gfx.fillTri(x0, y0, x1, y1, x2, y2, c);
+      else this.gfx.tri(x0, y0, x1, y1, x2, y2, c);
+      return true;
+    }
+    if (cmd == "GTEXT") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 5);
+      const x = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
+      const y = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 0;
+      const txt =
+        args.length >= 3
+          ? (args[2].isStr ? args[2].str : formatBasicNumber(args[2].num))
+          : "";
+      const c = args.length >= 4 ? <i32>Math.trunc(args[3].num) : this.gfx.fgColor;
+      const sc = args.length >= 5 ? <i32>Math.trunc(args[4].num) : 1;
+      this.gfx.drawText(x, y, txt, c, sc);
+      return true;
+    }
+    if (cmd == "PALETTE") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 4);
+      if (args.length >= 4) {
+        this.gfx.setPalette(
+          <i32>Math.trunc(args[0].num),
+          <i32>Math.trunc(args[1].num),
+          <i32>Math.trunc(args[2].num),
+          <i32>Math.trunc(args[3].num)
+        );
+      }
+      return true;
+    }
+    if (cmd == "VSYNC" || cmd == "FLIP") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 1);
+      let ms: i32 = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 33;
+      if (ms < 10) ms = 10;
+      if (ms > 2500) ms = 2500;
+      this.gfx.active = true;
+      this.gfx.dirty = true;
+      this.sleepMs = ms;
+      this.status = STATUS_SLEEPING;
+      return true;
+    }
+    return false;
   }
 
   jumpToLine(lineNum: i32, fromLineIdx: i32, fromTokIdx: i32): void {

@@ -770,7 +770,7 @@ test('Classic 1975 library and custom examples library have separate manifests a
   assert.equal(fs.existsSync('public/games/bilspel.bas'), false);
   assert.equal(classicManifest.every((e) => e.library === 'classic' && e.path === `./games/${e.filename}`), true);
 
-  assert.ok(examplesManifest.length >= 2);
+  assert.ok(examplesManifest.length >= 3);
   const bilspel = examplesManifest.find((e) => e.id === 'bilspel');
   assert.ok(bilspel);
   assert.equal(bilspel.library, 'examples');
@@ -782,6 +782,12 @@ test('Classic 1975 library and custom examples library have separate manifests a
   assert.equal(bilpov.library, 'examples');
   assert.equal(bilpov.path, './examples/bilpov.bas');
   assert.equal(fs.existsSync('public/examples/bilpov.bas'), true);
+
+  const konsoldemo = examplesManifest.find((e) => e.id === 'konsoldemo');
+  assert.ok(konsoldemo);
+  assert.equal(konsoldemo.library, 'examples');
+  assert.equal(konsoldemo.path, './examples/konsoldemo.bas');
+  assert.equal(fs.existsSync('public/examples/konsoldemo.bas'), true);
 
   const acBil = getAutocompleteSuggestions('OLD B', [...classicManifest, ...examplesManifest]);
   const bilHit = acBil.find((s) => s.label === 'BILSPEL');
@@ -860,6 +866,10 @@ test('TerminalCodeEditor navigates with arrows, edits text, adds numbered lines,
   assert.ok(EDITOR_HOT_RELOAD_DEBOUNCE_MS > 0);
   assert.equal(
     shouldAutoRunOnHotReload({ hotReloadEnabled: true, workspaceMode: 'split', loadedLineCount: 2 }),
+    true
+  );
+  assert.equal(
+    shouldAutoRunOnHotReload({ hotReloadEnabled: true, workspaceMode: 'console', loadedLineCount: 2 }),
     true
   );
   assert.equal(
@@ -1185,4 +1195,101 @@ test('WASM hotReloadProgram live-patches running code, preserves variables/stack
 `);
   assert.equal(patch5.code, HOTRELOAD.RESTARTED);
   assert.equal(vm.exports.getLineCount(), 3);
+});
+
+test('WASM 320x200 bit-graphics console primitives, PALETTE, POINT, VSYNC, and live hot-reload', async () => {
+  const vm = await WasmBasicHarness.create();
+  assert.equal(vm.exports.getGfxWidth(), 320);
+  assert.equal(vm.exports.getGfxHeight(), 200);
+  assert.equal(vm.exports.isGfxActive(), 0);
+
+  const res = vm.runProgram(`
+10 GCLS 1
+20 COLOR 7, 1
+30 PSET 10, 10, 11
+40 PSET (11, 10), 12
+50 LINE (0, 0)-(30, 0), 8
+60 FRECT 50, 20, 10, 8, 10
+70 RECT 49, 19, 12, 10, 7
+80 FCIRCLE 160, 100, 12, 9
+90 CIRCLE (160, 100), 15, 14
+100 FTRI 220, 40, 240, 20, 260, 40, 3
+110 TRI 220, 40, 240, 20, 260, 40, 15
+120 PALETTE 11, 12, 240, 34
+130 GTEXT 5, 180, "AB", 7, 1
+140 PRINT POINT(10,10); POINT(11,10); POINT(55,24); POINT(160,100); POINT(240,32); POINT(350,0)
+150 END
+`);
+  assert.equal(res.status, STATUS.HALTED);
+  assert.equal(vm.exports.isGfxActive(), 1);
+  assert.equal(vm.exports.isGfxDirty(), 1);
+  assert.equal(res.output.trim(), '11  12  10  9  3 -1');
+
+  // Verify custom PALETTE 11 RGB written into WASM RGBA buffer
+  assert.deepEqual(vm.getGfxPixelRgba(10, 10), [12, 240, 34, 255]);
+  // Out-of-bounds POINT returns -1, valid border line is color 8 (#ff004d)
+  assert.deepEqual(vm.getGfxPixelRgba(15, 0), [0xff, 0x00, 0x4d, 255]);
+
+  // Verify VSYNC yields with STATUS.SLEEPING and hotReloadProgram preserves active framebuffer + state
+  vm.init();
+  vm.loadProgram(`
+10 GCLS 1: X=5
+20 PSET X, 50, 10
+30 VSYNC 33
+40 X=X+1: GOTO 20
+`);
+  let st = vm.exports.startRun(-1);
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(1000);
+  }
+  assert.equal(st, STATUS.SLEEPING);
+  assert.equal(vm.exports.getSleepMs(), 33);
+
+  const hr = vm.hotReloadProgram(`
+10 GCLS 1: X=5
+20 PSET X, 50, 14
+30 VSYNC 33
+40 X=X+1: GOTO 20
+`);
+  assert.equal(hr.code, HOTRELOAD.PRESERVED);
+  st = vm.exports.contRun();
+  while (st === STATUS.RUNNING) {
+    st = vm.exports.step(1000);
+    if (st === STATUS.SLEEPING) break;
+  }
+  // X preserved at 6 (not reset to 5), pixel at (5,50) kept color 10 and (6,50) got patched color 14!
+  assert.deepEqual(vm.getGfxPixelRgba(5, 50), [0xff, 0xec, 0x27, 255]);
+  assert.deepEqual(vm.getGfxPixelRgba(6, 50), [0xff, 0x77, 0xa8, 255]);
+});
+
+test('KONSOLDEMO (examples/konsoldemo.bas) draws 320x200 scene, handles keys, and quits cleanly', async () => {
+  const vm = await WasmBasicHarness.create();
+  const src = fs.readFileSync('public/examples/konsoldemo.bas', 'utf8');
+  vm.loadProgram(src);
+
+  const keys = ['D', 'W', 'Q'];
+  let keyIdx = 0;
+  let st = vm.exports.startRun(-1);
+  let out = vm.drainOut();
+  let ops = 0;
+
+  while (ops < 100000) {
+    if (st === STATUS.RUNNING) {
+      st = vm.exports.step(2000);
+      ops += 2000;
+      out += vm.drainOut();
+    } else if (st === STATUS.SLEEPING) {
+      if (keyIdx < keys.length) {
+        vm.exports.pushKey(keys[keyIdx++].charCodeAt(0));
+      }
+      st = vm.exports.contRun();
+      out += vm.drainOut();
+    } else {
+      break;
+    }
+  }
+
+  assert.equal(st, STATUS.HALTED);
+  assert.equal(vm.exports.isGfxActive(), 1);
+  assert.match(out, /TACK FOR ATT DU SPELADE KONSOLDEMO!/);
 });

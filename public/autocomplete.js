@@ -8,6 +8,8 @@ export const REPL_COMMANDS = [
   { name: 'EDIT', trailingSpace: false, description: 'Öppna redigeringsläge (navigera & ändra kod med pilar)' },
   { name: 'ED', trailingSpace: false, description: 'Kortkommando för EDIT' },
   { name: 'SPLIT', trailingSpace: false, description: 'Split-läge: kör till vänster och redigera till höger' },
+  { name: 'CONSOLE', trailingSpace: false, description: 'Konsol 320×200: bit-grafik till vänster och kod till höger' },
+  { name: 'GFX', trailingSpace: false, description: 'Kortkommando för CONSOLE (320×200 grafik)' },
   { name: 'CATALOG', trailingSpace: false, description: 'Lista klassiska spel och nya exempel' },
   { name: 'CAT', trailingSpace: false, description: 'Kortkommando för CATALOG' },
   { name: 'DIR', trailingSpace: false, description: 'Lista alla inbyggda spel' },

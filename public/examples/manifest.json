@@ -22,5 +22,17 @@
     "dialect": "BASIC-WASM (INKEY$)",
     "lines": 69,
     "bytes": 2459
+  },
+  {
+    "id": "konsoldemo",
+    "filename": "konsoldemo.bas",
+    "library": "examples",
+    "path": "./examples/konsoldemo.bas",
+    "title": "KONSOLDEMO",
+    "description": "320×200 bit-grafik konsoldemo: rymdflygning, planet, stjärnor och kristaller",
+    "page": null,
+    "dialect": "BASIC-WASM (GFX 320×200)",
+    "lines": 59,
+    "bytes": 1810
   }
 ]

@@ -1,4 +1,5 @@
 import { BasicVM } from "./runtime";
+import { GFX_W, GFX_H } from "./gfx";
 
 const BUF_CAP: i32 = 262144;
 const inBuf = new StaticArray<u8>(BUF_CAP);
@@ -150,6 +151,32 @@ export function getScreenClearedFlag(): i32 {
   const f = vm.screenClearedFlag;
   vm.screenClearedFlag = 0;
   return f;
+}
+
+export function getGfxWidth(): i32 {
+  return GFX_W;
+}
+
+export function getGfxHeight(): i32 {
+  return GFX_H;
+}
+
+export function getGfxBufPtr(): usize {
+  return vm.gfx.getPtr();
+}
+
+export function isGfxDirty(): i32 {
+  if (!vm.gfx.dirty) return 0;
+  vm.gfx.dirty = false;
+  return 1;
+}
+
+export function isGfxActive(): i32 {
+  return vm.gfx.active ? 1 : 0;
+}
+
+export function clearGfx(color: i32): void {
+  vm.gfx.clear(color);
 }
 
 export function exportProgramSource(): i32 {
