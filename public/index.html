@@ -31,8 +31,11 @@
         <button id="btnSplitMode" class="btn btn-toggle" type="button" title="Delad vy: körläge till vänster och redigering till höger (F3 eller SPLIT)">
           ◫ Split
         </button>
-        <button id="btnConsoleMode" class="btn btn-toggle" type="button" title="Konsol-läge (split): 320×200 pixlar bit-grafik till vänster och redigering till höger (F4 eller CONSOLE)">
+        <button id="btnConsoleMode" class="btn btn-toggle" type="button" title="Konsol-läge (split): bit-grafik till vänster och redigering till höger (F4 eller CONSOLE)">
           ▣ Konsol 320×200
+        </button>
+        <button id="btnFilesMode" class="btn btn-toggle" type="button" title="Textredigerare med filer och mappar (F7 eller FILES)">
+          📁 Filer / Text
         </button>
         <button id="btnEditor" class="btn" type="button" title="Öppna sidoredigerare för .BAS-filer (Ctrl+E)">
           Redigerare
@@ -92,10 +95,10 @@
         <textarea id="mobileInput" class="sr-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true"></textarea>
       </main>
 
-      <!-- 320x200 Bit-Graphics Console Stage (Left pane in Console split mode) -->
-      <section id="consoleStage" class="console-stage" tabindex="0" aria-hidden="true" aria-label="320×200 grafik-konsol">
+      <!-- Bit-Graphics Console Stage (Left pane in Console split mode) -->
+      <section id="consoleStage" class="console-stage" tabindex="0" aria-hidden="true" aria-label="Grafik-konsol">
         <div class="console-header">
-          <span class="console-title">KONSOL 320×200 · 16 FÄRGER</span>
+          <span id="consoleTitle" class="console-title">KONSOL 320×200 · 16 FÄRGER</span>
           <span class="console-hint">Pilar/WASD styr · F5 kör · F6 byt ruta</span>
         </div>
         <div id="consoleDrawBar" class="console-draw-bar" aria-label="Rita 2D fysikobjekt">
@@ -110,6 +113,14 @@
             <option value="1">Fysik: Pixlar</option>
             <option value="2">Fysik: Hybrid</option>
           </select>
+          <select id="gfxResSelect" class="console-mode-select" aria-label="Grafikskärmens upplösning" title="Välj upplösning för grafikskärmen (infogar GRES bredd, höjd i koden)">
+            <option value="160x100">160×100 (Retro låg)</option>
+            <option value="256x192">256×192 (4:3 Retro)</option>
+            <option value="320x200" selected>320×200 (Standard)</option>
+            <option value="320x240">320×240 (4:3 QVGA)</option>
+            <option value="480x270">480×270 (16:9 Bred)</option>
+            <option value="640x400">640×400 (Hög)</option>
+          </select>
         </div>
         <div id="consoleScreenWrap" class="console-screen-wrap">
           <canvas id="gfxCanvas" class="gfx-canvas" width="320" height="200"></canvas>
@@ -117,28 +128,6 @@
           <div class="crt-overlay" aria-hidden="true"></div>
         </div>
         <div id="consolePalette" class="console-palette" aria-label="16-färgspalett"></div>
-        <div id="consoleInspector" class="console-inspector hidden" aria-label="Redigera valt 2D-objekt">
-          <span id="inspTitle" class="insp-title">Objekt #0</span>
-          <div class="insp-group">
-            <button id="btnInspRotLeft" class="btn btn-mini" type="button" title="Rotera -15 grader moturs">↺ -15°</button>
-            <button id="btnInspRotRight" class="btn btn-mini" type="button" title="Rotera +15 grader medurs">↻ +15°</button>
-            <button id="btnInspRotReset" class="btn btn-mini" type="button" title="Nollställ vinkel (0°)">0°</button>
-            <label class="insp-field" title="Vinkel i grader">Vinkel <input id="inspAngle" type="number" min="-360" max="360" step="5" value="0" />°</label>
-          </div>
-          <div class="insp-group">
-            <label class="insp-field">X <input id="inspX" type="number" min="-50" max="370" step="1" value="0" /></label>
-            <label class="insp-field">Y <input id="inspY" type="number" min="-50" max="250" step="1" value="0" /></label>
-            <label class="insp-field"><span id="inspSizeALabel">B</span> <input id="inspSizeA" type="number" min="2" max="320" step="1" value="20" /></label>
-            <label id="inspSizeBWrap" class="insp-field">H <input id="inspSizeB" type="number" min="2" max="200" step="1" value="20" /></label>
-          </div>
-          <div class="insp-group">
-            <button id="btnInspStatic" class="btn btn-mini" type="button" title="Växla mellan fast vägg (mass=0) och rörlig kropp (mass=1)">Fast</button>
-            <button id="btnInspToggle" class="btn btn-mini" type="button" title="Tänd/släck objektet i koden">På</button>
-            <button id="btnInspActivity" class="btn btn-mini" type="button" title="Lägg till aktivitet på objektet (t.ex. rörelse i riktning & fart, patrull eller rotation)">⚡ Aktivitet</button>
-            <button id="btnInspModal" class="btn btn-mini btn-accent" type="button" title="Öppna fönster med alla namngivna parametrar och beskrivningar">⚙ Parametrar</button>
-            <button id="btnInspDelete" class="btn btn-mini btn-danger" type="button" title="Ta bort markerat objekt från koden (Delete)">🗑 Ta bort</button>
-          </div>
-        </div>
         <div id="consoleObjectsWrap" class="console-objects-wrap">
           <div class="console-objects-header">
             <span class="console-objects-title">2D-fysikobjekt i kod</span>
@@ -149,15 +138,49 @@
           </div>
           <div id="consoleObjects" class="console-objects-list"></div>
         </div>
-        <div class="console-cheatsheet">
-          <span>GCLS</span><span>COLOR fg,bg</span><span>PSET/LINE</span><span>RECT/FRECT</span>
-          <span>CIRCLE/FCIRCLE</span><span>ELLIPSE</span><span>ROTPOLY</span><span>GRAD</span>
-          <span>CAMERA/CLIP</span><span>SPRDEF/SPRITE</span><span>PBURST/PSTEP/PDRAW</span>
-          <span>PHYSINIT/GRAV/BOUNDS</span><span>PHYSMODE</span><span>PHYSBALL/BOX/ENABLE</span><span>PHYSROT/OMEGA</span>
-          <span>PHYSMOVE/DRIVE/SPIN</span><span>PHYSSPRING/ANCHOR</span><span>PHYSSTEP/DRAW</span>
-          <span>PHYSX/Y/ANGVEL/HIT/RAY</span>
-        </div>
+        <details class="console-cheatsheet-details">
+          <summary>Kommandoreferens (grafik &amp; fysik)</summary>
+          <div class="console-cheatsheet">
+            <span>GRES</span><span>GCLS</span><span>COLOR fg,bg</span><span>PSET/LINE</span><span>RECT/FRECT</span><span>CIRCLE/FCIRCLE</span><span>ELLIPSE</span>
+            <span>ROTPOLY</span><span>GRAD</span><span>CAMERA/CLIP</span><span>SPRDEF/SPRITE</span><span>PBURST/PSTEP/PDRAW</span>
+            <span>PHYSINIT/GRAV/BOUNDS</span><span>PHYSMODE</span><span>PHYSBALL/BOX/ENABLE</span><span>PHYSROT/OMEGA</span>
+            <span>PHYSMOVE/DRIVE/SPIN</span><span>PHYSSPRING/ANCHOR</span><span>PHYSSTEP/DRAW</span>
+            <span>PHYSX/Y/ANGVEL/HIT/RAY</span>
+          </div>
+        </details>
         <pre id="consoleLog" class="console-log"></pre>
+      </section>
+
+      <!-- Files & Folders Sidebar (Left pane in Files / Text Editor mode) -->
+      <section id="filesStage" class="files-stage" tabindex="0" aria-hidden="true" aria-label="Filer och mappar">
+        <div class="files-header">
+          <span class="files-title">FILER &amp; MAPPAR</span>
+          <span id="filesSourceBadge" class="files-source-badge" title="Var filerna sparas just nu">Webbläsare</span>
+        </div>
+        <div class="files-toolbar">
+          <button id="btnFilesNewFile" class="btn btn-mini" type="button" title="Skapa ny fil i vald mapp">+ Fil</button>
+          <button id="btnFilesNewFolder" class="btn btn-mini" type="button" title="Skapa ny mapp i vald mapp">+ Mapp</button>
+          <label class="btn btn-mini file-btn" title="Importera text- eller BASIC-filer till vald mapp">
+            ↑ Importera
+            <input id="filesUploadInput" type="file" multiple accept=".txt,.md,.bas,.json,.js,.css,.html,.csv,.xml,.yml,.yaml,.log,text/*" hidden />
+          </label>
+          <button id="btnFilesFromBasic" class="btn btn-mini" type="button" title="Spara aktuellt BASIC-program från minnet som .bas-fil i vald mapp">+ Från BASIC</button>
+          <button id="btnFilesMountLocal" class="btn btn-mini" type="button" title="Öppna en riktig mapp på datorn (File System Access API)">📂 Lokal mapp</button>
+        </div>
+        <div class="files-search-wrap">
+          <input id="filesSearch" type="search" placeholder="Sök filer och mappar..." autocomplete="off" />
+        </div>
+        <div id="filesInlineForm" class="files-inline-form hidden">
+          <span id="filesInlineLabel" class="files-inline-label"></span>
+          <input id="filesInlineInput" class="files-inline-input" type="text" autocomplete="off" />
+          <select id="filesInlineSelect" class="files-inline-select hidden"></select>
+          <div class="files-inline-btns">
+            <button id="btnFilesInlineOk" class="btn btn-mini btn-accent" type="button">OK</button>
+            <button id="btnFilesInlineCancel" class="btn btn-mini" type="button">Avbryt</button>
+          </div>
+        </div>
+        <div id="filesTree" class="files-tree" role="tree" aria-label="Fil- och mappträd"></div>
+        <div id="filesFooter" class="files-footer"></div>
       </section>
 
       <div id="splitResizer" class="split-resizer" role="separator" aria-orientation="vertical" title="Dra för att ändra bredd (dubbelklicka för 50/50)"></div>
@@ -165,13 +188,15 @@
       <section id="terminalEditor" class="terminal-editor" tabindex="0" aria-hidden="true" aria-label="Redigeringsläge för BASIC-kod">
         <div class="term-editor-bar">
           <div class="term-editor-title-wrap">
-            <span class="term-editor-badge">EDIT</span>
+            <span id="termEditorBadge" class="term-editor-badge">EDIT</span>
             <span id="termEditorTitle" class="term-editor-title">Nytt program</span>
             <span id="termEditorDirty" class="term-editor-dirty hidden" title="Osparade ändringar">●</span>
           </div>
           <div class="term-editor-actions">
             <button id="btnTermEditRun" class="btn btn-accent" type="button" title="Spara till minnet och kör programmet (F5)">▶ Spara &amp; Kör</button>
-            <button id="btnTermEditSave" class="btn" type="button" title="Spara ändringar till WASM-minnet (Ctrl+S)">Spara</button>
+            <button id="btnTermEditRunBasic" class="btn btn-accent hidden" type="button" title="Ladda denna .BAS-fil till BASIC och kör den (F5)">▶ Kör i BASIC</button>
+            <button id="btnTermEditSave" class="btn" type="button" title="Spara ändringar (Ctrl+S)">Spara</button>
+            <button id="btnTermEditDownload" class="btn hidden" type="button" title="Ladda ner aktuell fil">⬇ Ladda ner</button>
             <button id="btnTermEditHotReload" class="btn btn-toggle" type="button" title="Uppdatera den aktiva koden automatiskt medan du redigerar">Hotreload</button>
             <button id="btnTermEditCopy" class="btn" type="button" title="Kopiera markerad kod eller hela programmet (Ctrl+C)">Kopiera</button>
             <button id="btnTermEditPaste" class="btn" type="button" title="Klistra in kod vid markören (Ctrl+V)">Klistra in</button>

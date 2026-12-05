@@ -82,11 +82,26 @@ export class TerminalCodeEditor {
     this.preferredCol = 3;
     this.selAnchor = null;
     this.dirty = false;
+    this.plainText = false;
     this.loadText(initialText);
   }
 
-  loadText(text = '') {
+  loadText(text = '', { plainText = this.plainText } = {}) {
+    this.plainText = Boolean(plainText);
     const normalized = String(text || '').replace(/\r\n?/g, '\n');
+    if (this.plainText) {
+      if (normalized.length === 0) {
+        this.lines = [''];
+      } else {
+        this.lines = normalized.split('\n');
+      }
+      this.row = 0;
+      this.col = 0;
+      this.preferredCol = 0;
+      this.selAnchor = null;
+      this.dirty = false;
+      return;
+    }
     if (normalized.trim().length === 0) {
       this.lines = ['10 '];
       this.row = 0;
@@ -341,7 +356,7 @@ export class TerminalCodeEditor {
     const before = line.slice(0, this.col);
     const after = line.slice(this.col);
 
-    if (after.length === 0 && before.trim().length > 0) {
+    if (!this.plainText && after.length === 0 && before.trim().length > 0) {
       const nextNum = computeNextLineNumber(this.lines, this.row);
       const nextLine = nextNum !== null ? `${nextNum} ` : '';
       this.lines.splice(this.row + 1, 0, nextLine);

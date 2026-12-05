@@ -4,11 +4,17 @@ export const GFX_W: i32 = 320;
 export const GFX_H: i32 = 200;
 export const GFX_PIXELS: i32 = 64000;
 export const GFX_RGBA_BYTES: i32 = 256000;
+export const GFX_MIN_W: i32 = 64;
+export const GFX_MIN_H: i32 = 64;
+export const GFX_MAX_W: i32 = 640;
+export const GFX_MAX_H: i32 = 400;
+export const GFX_MAX_PIXELS: i32 = 256000;
+export const GFX_MAX_RGBA_BYTES: i32 = 1024000;
 export const MAX_SPRITES: i32 = 32;
 export const SPR_MAX: i32 = 16;
 export const SPR_TRANSPARENT: u8 = 255;
 export const MAX_PARTICLES: i32 = 256;
-const FLOOD_STACK_CAP: i32 = 8192;
+const FLOOD_STACK_CAP: i32 = 32768;
 
 // 5 columns per character (bits 0..6 = top..bottom), ASCII 32 (' ') through 90 ('Z')
 const FONT5X7: StaticArray<u8> = [
@@ -116,6 +122,9 @@ export class GfxBuffer {
   pCol2: StaticArray<u8>;
   pSize: StaticArray<u8>;
   pRng: u32;
+  width: i32;
+  height: i32;
+  pixelCount: i32;
   camX: i32;
   camY: i32;
   clipX0: i32;
@@ -128,12 +137,12 @@ export class GfxBuffer {
   active: bool;
 
   constructor() {
-    this.pixels = new StaticArray<u8>(GFX_PIXELS);
-    this.rgba = new StaticArray<u8>(GFX_RGBA_BYTES);
+    this.pixels = new StaticArray<u8>(GFX_MAX_PIXELS);
+    this.rgba = new StaticArray<u8>(GFX_MAX_RGBA_BYTES);
     this.palR = new StaticArray<u8>(16);
     this.palG = new StaticArray<u8>(16);
     this.palB = new StaticArray<u8>(16);
-    this.scrollScratch = new StaticArray<u8>(GFX_PIXELS);
+    this.scrollScratch = new StaticArray<u8>(GFX_MAX_PIXELS);
     this.floodStackX = new StaticArray<i32>(FLOOD_STACK_CAP);
     this.floodStackY = new StaticArray<i32>(FLOOD_STACK_CAP);
     this.sprPixels = new StaticArray<u8>(MAX_SPRITES * SPR_MAX * SPR_MAX);
@@ -151,12 +160,15 @@ export class GfxBuffer {
     this.pCol2 = new StaticArray<u8>(MAX_PARTICLES);
     this.pSize = new StaticArray<u8>(MAX_PARTICLES);
     this.pRng = 0x12345678;
+    this.width = GFX_W;
+    this.height = GFX_H;
+    this.pixelCount = GFX_W * GFX_H;
     this.camX = 0;
     this.camY = 0;
     this.clipX0 = 0;
     this.clipY0 = 0;
-    this.clipX1 = GFX_W - 1;
-    this.clipY1 = GFX_H - 1;
+    this.clipX1 = this.width - 1;
+    this.clipY1 = this.height - 1;
     this.fgColor = 7;
     this.bgColor = 0;
     this.dirty = false;
@@ -166,6 +178,21 @@ export class GfxBuffer {
 
   getPtr(): usize {
     return changetype<usize>(this.rgba);
+  }
+
+  setResolution(w: i32, h: i32): void {
+    const cw = w < GFX_MIN_W ? GFX_MIN_W : (w > GFX_MAX_W ? GFX_MAX_W : w);
+    const ch = h < GFX_MIN_H ? GFX_MIN_H : (h > GFX_MAX_H ? GFX_MAX_H : h);
+    this.width = cw;
+    this.height = ch;
+    this.pixelCount = cw * ch;
+    this.camX = 0;
+    this.camY = 0;
+    this.clipX0 = 0;
+    this.clipY0 = 0;
+    this.clipX1 = cw - 1;
+    this.clipY1 = ch - 1;
+    this.clear(this.bgColor);
   }
 
   loadDefaultPalette(): void {
@@ -178,12 +205,15 @@ export class GfxBuffer {
   }
 
   reset(): void {
+    this.width = GFX_W;
+    this.height = GFX_H;
+    this.pixelCount = GFX_W * GFX_H;
     this.camX = 0;
     this.camY = 0;
     this.clipX0 = 0;
     this.clipY0 = 0;
-    this.clipX1 = GFX_W - 1;
-    this.clipY1 = GFX_H - 1;
+    this.clipX1 = this.width - 1;
+    this.clipY1 = this.height - 1;
     for (let i = 0; i < this.sprPixels.length; i++) {
       this.sprPixels[i] = SPR_TRANSPARENT;
     }
@@ -213,7 +243,7 @@ export class GfxBuffer {
     this.palG[ci] = gc;
     this.palB[ci] = bc;
 
-    for (let i = 0; i < GFX_PIXELS; i++) {
+    for (let i = 0; i < this.pixelCount; i++) {
       if (<i32>this.pixels[i] == ci) {
         const ro = i << 2;
         this.rgba[ro] = rc;
@@ -233,7 +263,7 @@ export class GfxBuffer {
     const g = this.palG[c];
     const b = this.palB[c];
     const uc: u8 = <u8>c;
-    for (let i = 0; i < GFX_PIXELS; i++) {
+    for (let i = 0; i < this.pixelCount; i++) {
       this.pixels[i] = uc;
       const ro = i << 2;
       this.rgba[ro] = r;
@@ -262,8 +292,8 @@ export class GfxBuffer {
       let y0 = y < 0 ? 0 : y;
       let x1 = x + w - 1;
       let y1 = y + h - 1;
-      if (x1 >= GFX_W) x1 = GFX_W - 1;
-      if (y1 >= GFX_H) y1 = GFX_H - 1;
+      if (x1 >= this.width) x1 = this.width - 1;
+      if (y1 >= this.height) y1 = this.height - 1;
       this.clipX0 = x0;
       this.clipY0 = y0;
       this.clipX1 = x1;
@@ -275,14 +305,14 @@ export class GfxBuffer {
   resetClip(): void {
     this.clipX0 = 0;
     this.clipY0 = 0;
-    this.clipX1 = GFX_W - 1;
-    this.clipY1 = GFX_H - 1;
+    this.clipX1 = this.width - 1;
+    this.clipY1 = this.height - 1;
   }
 
   private psetRaw(sx: i32, sy: i32, color: i32): void {
     if (sx < this.clipX0 || sx > this.clipX1 || sy < this.clipY0 || sy > this.clipY1) return;
     const c = this.clampColor(color);
-    const idx = sy * GFX_W + sx;
+    const idx = sy * this.width + sx;
     this.pixels[idx] = <u8>c;
     const ro = idx << 2;
     this.rgba[ro] = this.palR[c];
@@ -298,8 +328,8 @@ export class GfxBuffer {
   }
 
   getPixel(x: i32, y: i32): i32 {
-    if (x < 0 || x >= GFX_W || y < 0 || y >= GFX_H) return -1;
-    return <i32>this.pixels[y * GFX_W + x];
+    if (x < 0 || x >= this.width || y < 0 || y >= this.height) return -1;
+    return <i32>this.pixels[y * this.width + x];
   }
 
   private hspanRaw(sx0: i32, sx1: i32, sy: i32, color: i32): void {
@@ -314,7 +344,7 @@ export class GfxBuffer {
     const g = this.palG[c];
     const bl = this.palB[c];
     const uc: u8 = <u8>c;
-    let idx = sy * GFX_W + a;
+    let idx = sy * this.width + a;
     for (let x = a; x <= b; x++) {
       this.pixels[idx] = uc;
       const ro = idx << 2;
@@ -629,7 +659,8 @@ export class GfxBuffer {
     const sy = y - this.camY;
     if (sx < this.clipX0 || sx > this.clipX1 || sy < this.clipY0 || sy > this.clipY1) return;
     const fill = <u8>this.clampColor(color);
-    const target = this.pixels[sy * GFX_W + sx];
+    const gw = this.width;
+    const target = this.pixels[sy * gw + sx];
     if (target == fill) return;
 
     let sp: i32 = 0;
@@ -642,7 +673,7 @@ export class GfxBuffer {
       const px = this.floodStackX[sp];
       const py = this.floodStackY[sp];
       if (py < this.clipY0 || py > this.clipY1) continue;
-      const rowOff = py * GFX_W;
+      const rowOff = py * gw;
       if (this.pixels[rowOff + px] != target) continue;
 
       let lx = px;
@@ -660,7 +691,7 @@ export class GfxBuffer {
       let spanBelow = false;
       for (let xx = lx; xx <= rx; xx++) {
         if (py > this.clipY0) {
-          const aboveMatch = this.pixels[(py - 1) * GFX_W + xx] == target;
+          const aboveMatch = this.pixels[(py - 1) * gw + xx] == target;
           if (!spanAbove && aboveMatch) {
             if (sp < FLOOD_STACK_CAP) {
               this.floodStackX[sp] = xx;
@@ -673,7 +704,7 @@ export class GfxBuffer {
           }
         }
         if (py < this.clipY1) {
-          const belowMatch = this.pixels[(py + 1) * GFX_W + xx] == target;
+          const belowMatch = this.pixels[(py + 1) * gw + xx] == target;
           if (!spanBelow && belowMatch) {
             if (sp < FLOOD_STACK_CAP) {
               this.floodStackX[sp] = xx;
@@ -690,15 +721,18 @@ export class GfxBuffer {
   }
 
   scroll(dx: i32, dy: i32, fillColor: i32): void {
-    for (let i = 0; i < GFX_PIXELS; i++) {
+    const gw = this.width;
+    const gh = this.height;
+    const total = this.pixelCount;
+    for (let i = 0; i < total; i++) {
       this.scrollScratch[i] = this.pixels[i];
     }
     const fc = <u8>this.clampColor(fillColor);
-    for (let y = 0; y < GFX_H; y++) {
+    for (let y = 0; y < gh; y++) {
       const sy = y - dy;
-      const rowOff = y * GFX_W;
-      if (sy < 0 || sy >= GFX_H) {
-        for (let x = 0; x < GFX_W; x++) {
+      const rowOff = y * gw;
+      if (sy < 0 || sy >= gh) {
+        for (let x = 0; x < gw; x++) {
           const idx = rowOff + x;
           this.pixels[idx] = fc;
           const ro = idx << 2;
@@ -708,11 +742,11 @@ export class GfxBuffer {
           this.rgba[ro + 3] = 255;
         }
       } else {
-        const sRowOff = sy * GFX_W;
-        for (let x = 0; x < GFX_W; x++) {
+        const sRowOff = sy * gw;
+        for (let x = 0; x < gw; x++) {
           const sx = x - dx;
           const idx = rowOff + x;
-          const c: u8 = sx >= 0 && sx < GFX_W ? this.scrollScratch[sRowOff + sx] : fc;
+          const c: u8 = sx >= 0 && sx < gw ? this.scrollScratch[sRowOff + sx] : fc;
           this.pixels[idx] = c;
           const ci = <i32>c;
           const ro = idx << 2;
@@ -741,13 +775,14 @@ export class GfxBuffer {
     const r2 = this.palR[c2], g2 = this.palG[c2], b2 = this.palB[c2];
     const uc1: u8 = <u8>c1;
     const uc2: u8 = <u8>c2;
+    const gw = this.width;
 
     for (let y = sy0; y <= sy1; y++) {
       const t = span <= 0 ? 0.0 : <f64>(y - ya) / <f64>span;
       // 5 dither levels (0..4) using Bayer 2x2 thresholds [0, 2; 3, 1]
       const level = <i32>Math.round(t * 4.0);
       const yBit = y & 1;
-      const rowOff = y * GFX_W;
+      const rowOff = y * gw;
       for (let x = this.clipX0; x <= this.clipX1; x++) {
         const thresh = (yBit == 0 ? ((x & 1) == 0 ? 0 : 2) : ((x & 1) == 0 ? 3 : 1));
         const useSecond = level > thresh;

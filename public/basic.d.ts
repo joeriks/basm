@@ -141,6 +141,12 @@ declare namespace __AdaptedExports {
    */
   export function getGfxHeight(): number;
   /**
+   * assembly/index/setGfxResolution
+   * @param w `i32`
+   * @param h `i32`
+   */
+  export function setGfxResolution(w: number, h: number): void;
+  /**
    * assembly/index/getGfxBufPtr
    * @returns `usize`
    */

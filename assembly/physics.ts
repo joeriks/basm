@@ -71,6 +71,7 @@ export class Physics2D {
   gx: f64;
   gy: f64;
   hasBounds: bool;
+  customBounds: bool;
   minX: f64;
   minY: f64;
   maxX: f64;
@@ -145,6 +146,7 @@ export class Physics2D {
     this.gx = 0.0;
     this.gy = 420.0;
     this.hasBounds = true;
+    this.customBounds = false;
     this.minX = 0.0;
     this.minY = 0.0;
     this.maxX = <f64>GFX_W;
@@ -160,14 +162,15 @@ export class Physics2D {
     this.reset();
   }
 
-  reset(gx: f64 = 0.0, gy: f64 = 420.0): void {
+  reset(gx: f64 = 0.0, gy: f64 = 420.0, worldW: f64 = <f64>GFX_W, worldH: f64 = <f64>GFX_H): void {
     this.gx = gx;
     this.gy = gy;
     this.hasBounds = true;
+    this.customBounds = false;
     this.minX = 0.0;
     this.minY = 0.0;
-    this.maxX = <f64>GFX_W;
-    this.maxY = <f64>GFX_H;
+    this.maxX = worldW;
+    this.maxY = worldH;
     this.boundsBounce = 0.7;
     this.collisionMode = PHYS_MODE_GEOMETRY;
     this.pixelBgColor = -1;
@@ -252,11 +255,21 @@ export class Physics2D {
 
   setBounds(enabled: bool, minX: f64, minY: f64, maxX: f64, maxY: f64, bounce: f64 = 0.7): void {
     this.hasBounds = enabled;
+    this.customBounds = true;
     this.minX = minX < maxX ? minX : maxX;
     this.maxX = minX < maxX ? maxX : minX;
     this.minY = minY < maxY ? minY : maxY;
     this.maxY = minY < maxY ? maxY : minY;
     this.boundsBounce = this.clamp01(bounce);
+  }
+
+  syncDefaultBounds(worldW: f64, worldH: f64): void {
+    if (!this.customBounds) {
+      this.minX = 0.0;
+      this.minY = 0.0;
+      this.maxX = worldW;
+      this.maxY = worldH;
+    }
   }
 
   setCollisionMode(mode: i32, bgColor: i32 = -1, bounce: f64 = 0.65): void {
@@ -1002,6 +1015,8 @@ export class Physics2D {
 
   private resolveBodyVsPixels(i: i32, gfx: GfxBuffer): void {
     const bg: i32 = this.pixelBgColor >= 0 ? (this.pixelBgColor & 15) : (gfx.bgColor & 15);
+    const gw = gfx.width;
+    const gh = gfx.height;
     const cx = this.x[i];
     const cy = this.y[i];
 
@@ -1015,8 +1030,8 @@ export class Physics2D {
       let y1: i32 = <i32>Math.ceil(cy + rad);
       if (x0 < 0) x0 = 0;
       if (y0 < 0) y0 = 0;
-      if (x1 > GFX_W - 1) x1 = GFX_W - 1;
-      if (y1 > GFX_H - 1) y1 = GFX_H - 1;
+      if (x1 > gw - 1) x1 = gw - 1;
+      if (y1 > gh - 1) y1 = gh - 1;
 
       let sumDx: f64 = 0.0;
       let sumDy: f64 = 0.0;
@@ -1025,7 +1040,7 @@ export class Physics2D {
       let count: i32 = 0;
 
       for (let py = y0; py <= y1; py += stride) {
-        const rowOff = py * GFX_W;
+        const rowOff = py * gw;
         const dy = <f64>py + 0.5 - cy;
         for (let px = x0; px <= x1; px += stride) {
           if (<i32>gfx.pixels[rowOff + px] == bg) continue;
@@ -1048,7 +1063,7 @@ export class Physics2D {
       let minProj: f64 = rad;
       let hasMin = false;
       for (let py = y0; py <= y1; py += stride) {
-        const rowOff = py * GFX_W;
+        const rowOff = py * gw;
         const dy = <f64>py + 0.5 - cy;
         for (let px = x0; px <= x1; px += stride) {
           if (<i32>gfx.pixels[rowOff + px] == bg) continue;
@@ -1091,8 +1106,8 @@ export class Physics2D {
     let y1: i32 = <i32>Math.ceil(cy + extY);
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
-    if (x1 > GFX_W - 1) x1 = GFX_W - 1;
-    if (y1 > GFX_H - 1) y1 = GFX_H - 1;
+    if (x1 > gw - 1) x1 = gw - 1;
+    if (y1 > gh - 1) y1 = gh - 1;
 
     let sumDx: f64 = 0.0;
     let sumDy: f64 = 0.0;
@@ -1101,7 +1116,7 @@ export class Physics2D {
     let count: i32 = 0;
 
     for (let py = y0; py <= y1; py += stride) {
-      const rowOff = py * GFX_W;
+      const rowOff = py * gw;
       const dy = <f64>py + 0.5 - cy;
       for (let px = x0; px <= x1; px += stride) {
         if (<i32>gfx.pixels[rowOff + px] == bg) continue;
@@ -1129,7 +1144,7 @@ export class Physics2D {
     let minProj: f64 = boxExtent;
     let hasMin = false;
     for (let py = y0; py <= y1; py += stride) {
-      const rowOff = py * GFX_W;
+      const rowOff = py * gw;
       const dy = <f64>py + 0.5 - cy;
       for (let px = x0; px <= x1; px += stride) {
         if (<i32>gfx.pixels[rowOff + px] == bg) continue;

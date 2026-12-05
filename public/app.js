@@ -33,12 +33,31 @@ import {
   removeObjectActivityFromCode,
   getPhysicsModeFromCode,
   setPhysicsModeInCode,
+  getGfxResolutionFromCode,
+  setGfxResolutionInCode,
 } from './scene_sync.js';
 import {
   COMMAND_PARAM_SCHEMAS,
   parseCommandAtColumn,
   updateCommandInCode,
 } from './cmd_editor.js';
+import {
+  WORKSPACE_FS_STORAGE_KEY,
+  createDefaultWorkspaceFS,
+  serializeWorkspaceFS,
+  deserializeWorkspaceFS,
+  isBasicFileName,
+  getNodePath,
+  getChildren,
+  createFolder,
+  createFile,
+  renameNode,
+  deleteNode,
+  moveNode,
+  updateFileContent,
+  toggleFolderExpanded,
+  getWordAndLineStats,
+} from './workspace_fs.js';
 
 const STATUS = {
   IDLE: 0,
@@ -134,8 +153,10 @@ class BasicTerminalApp {
     this.acIndex = 0;
     this.acDismissed = false;
     this.termEditor = new TerminalCodeEditor('');
-    this.workspaceMode = 'terminal'; // 'terminal' | 'edit' | 'split'
+    this.workspaceMode = 'terminal'; // 'terminal' | 'edit' | 'split' | 'console' | 'files'
     this.splitLeftPct = clampSplitPercent(localStorage.getItem('basic_split_left') || 50);
+    const savedFilesPct = Number(localStorage.getItem('basic_files_left_pct') || 28);
+    this.filesLeftPct = Number.isFinite(savedFilesPct) ? Math.max(18, Math.min(55, Math.round(savedFilesPct))) : 28;
     this.editorHotReload = localStorage.getItem('basic_editor_hotreload') === 'on';
     this.editHotReloadTimer = 0;
     this.editConfirmDiscard = false;
@@ -147,6 +168,13 @@ class BasicTerminalApp {
     this._lastAcRenderKey = '';
     this._cachedCharRatioFont = '';
     this._cachedCharRatio = 0.6;
+    this.workspaceFS = deserializeWorkspaceFS(localStorage.getItem(WORKSPACE_FS_STORAGE_KEY));
+    this.localDirHandle = null;
+    this.localDirHandles = new Map();
+    this.localFileHandles = new Map();
+    this.filesInlineState = null;
+    this.filesAutoSaveTimer = 0;
+    this._filesDragNodeId = null;
 
     this.bindDom();
     this.applySavedPrefs();
@@ -177,6 +205,7 @@ class BasicTerminalApp {
     this.btnEditMode = document.getElementById('btnEditMode');
     this.btnSplitMode = document.getElementById('btnSplitMode');
     this.btnConsoleMode = document.getElementById('btnConsoleMode');
+    this.btnFilesMode = document.getElementById('btnFilesMode');
     this.btnEditor = document.getElementById('btnEditor');
     this.btnRun = document.getElementById('btnRun');
     this.btnBreak = document.getElementById('btnBreak');
@@ -212,10 +241,13 @@ class BasicTerminalApp {
     this.labelUploadBas = document.getElementById('labelUploadBas');
 
     this.terminalEditorEl = document.getElementById('terminalEditor');
+    this.termEditorBadge = document.getElementById('termEditorBadge');
     this.termEditorTitle = document.getElementById('termEditorTitle');
     this.termEditorDirty = document.getElementById('termEditorDirty');
     this.btnTermEditRun = document.getElementById('btnTermEditRun');
+    this.btnTermEditRunBasic = document.getElementById('btnTermEditRunBasic');
     this.btnTermEditSave = document.getElementById('btnTermEditSave');
+    this.btnTermEditDownload = document.getElementById('btnTermEditDownload');
     this.btnTermEditHotReload = document.getElementById('btnTermEditHotReload');
     this.btnTermEditCopy = document.getElementById('btnTermEditCopy');
     this.btnTermEditPaste = document.getElementById('btnTermEditPaste');
@@ -227,29 +259,30 @@ class BasicTerminalApp {
     this.termEditorPos = document.getElementById('termEditorPos');
     this.termEditorMsg = document.getElementById('termEditorMsg');
 
+    this.filesStageEl = document.getElementById('filesStage');
+    this.filesSourceBadge = document.getElementById('filesSourceBadge');
+    this.btnFilesNewFile = document.getElementById('btnFilesNewFile');
+    this.btnFilesNewFolder = document.getElementById('btnFilesNewFolder');
+    this.filesUploadInput = document.getElementById('filesUploadInput');
+    this.btnFilesFromBasic = document.getElementById('btnFilesFromBasic');
+    this.btnFilesMountLocal = document.getElementById('btnFilesMountLocal');
+    this.filesSearchInput = document.getElementById('filesSearch');
+    this.filesInlineForm = document.getElementById('filesInlineForm');
+    this.filesInlineLabel = document.getElementById('filesInlineLabel');
+    this.filesInlineInput = document.getElementById('filesInlineInput');
+    this.filesInlineSelect = document.getElementById('filesInlineSelect');
+    this.btnFilesInlineOk = document.getElementById('btnFilesInlineOk');
+    this.btnFilesInlineCancel = document.getElementById('btnFilesInlineCancel');
+    this.filesTreeEl = document.getElementById('filesTree');
+    this.filesFooterEl = document.getElementById('filesFooter');
+
     this.consoleStageEl = document.getElementById('consoleStage');
+    this.consoleTitleEl = document.getElementById('consoleTitle');
     this.consoleScreenWrap = document.getElementById('consoleScreenWrap');
     this.gfxCanvas = document.getElementById('gfxCanvas');
     this.gfxOverlayCanvas = document.getElementById('gfxOverlayCanvas');
     this.consolePaletteEl = document.getElementById('consolePalette');
     this.consoleObjectsEl = document.getElementById('consoleObjects');
-    this.consoleInspectorEl = document.getElementById('consoleInspector');
-    this.inspTitleEl = document.getElementById('inspTitle');
-    this.btnInspRotLeft = document.getElementById('btnInspRotLeft');
-    this.btnInspRotRight = document.getElementById('btnInspRotRight');
-    this.btnInspRotReset = document.getElementById('btnInspRotReset');
-    this.inspAngleInput = document.getElementById('inspAngle');
-    this.inspXInput = document.getElementById('inspX');
-    this.inspYInput = document.getElementById('inspY');
-    this.inspSizeALabel = document.getElementById('inspSizeALabel');
-    this.inspSizeAInput = document.getElementById('inspSizeA');
-    this.inspSizeBWrap = document.getElementById('inspSizeBWrap');
-    this.inspSizeBInput = document.getElementById('inspSizeB');
-    this.btnInspStatic = document.getElementById('btnInspStatic');
-    this.btnInspToggle = document.getElementById('btnInspToggle');
-    this.btnInspActivity = document.getElementById('btnInspActivity');
-    this.btnInspModal = document.getElementById('btnInspModal');
-    this.btnInspDelete = document.getElementById('btnInspDelete');
     this.objEditorModalEl = document.getElementById('objEditorModal');
     this.objModalTopControlsEl = document.getElementById('objModalTopControls');
     this.objModalTitleEl = document.getElementById('objModalTitle');
@@ -274,6 +307,7 @@ class BasicTerminalApp {
     this.btnDrawWall = document.getElementById('btnDrawWall');
     this.btnNewPhysScene = document.getElementById('btnNewPhysScene');
     this.physModeSelect = document.getElementById('physModeSelect');
+    this.gfxResSelect = document.getElementById('gfxResSelect');
     this.consoleLogEl = document.getElementById('consoleLog');
     this.gfxCtx = this.gfxCanvas ? this.gfxCanvas.getContext('2d') : null;
     this.gfxOverlayCtx = this.gfxOverlayCanvas ? this.gfxOverlayCanvas.getContext('2d') : null;
@@ -400,40 +434,6 @@ class BasicTerminalApp {
     return found;
   }
 
-  updateInspectorUI(obj) {
-    if (!this.consoleInspectorEl) return;
-    if (!obj) {
-      this.consoleInspectorEl.classList.add('hidden');
-      return;
-    }
-    this.consoleInspectorEl.classList.remove('hidden');
-    const kindIcon = obj.kind === 'ball' ? '●' : (obj.isStatic ? '▬' : '■');
-    if (this.inspTitleEl) {
-      this.inspTitleEl.textContent = `${kindIcon} #${obj.id}`;
-    }
-    if (this.inspAngleInput) this.inspAngleInput.value = String(normalizeAngleDeg(obj.angle || 0));
-    if (this.inspXInput) this.inspXInput.value = String(Math.round(obj.x));
-    if (this.inspYInput) this.inspYInput.value = String(Math.round(obj.y));
-    if (obj.kind === 'ball') {
-      if (this.inspSizeALabel) this.inspSizeALabel.textContent = 'R';
-      if (this.inspSizeAInput) this.inspSizeAInput.value = String(Math.round(obj.r));
-      if (this.inspSizeBWrap) this.inspSizeBWrap.classList.add('hidden');
-    } else {
-      if (this.inspSizeALabel) this.inspSizeALabel.textContent = 'B';
-      if (this.inspSizeAInput) this.inspSizeAInput.value = String(Math.round(obj.w));
-      if (this.inspSizeBWrap) this.inspSizeBWrap.classList.remove('hidden');
-      if (this.inspSizeBInput) this.inspSizeBInput.value = String(Math.round(obj.h));
-    }
-    if (this.btnInspStatic) {
-      this.btnInspStatic.textContent = obj.isStatic ? 'Fast (vägg)' : 'Rörlig';
-      this.btnInspStatic.classList.toggle('active', obj.isStatic);
-    }
-    if (this.btnInspToggle) {
-      this.btnInspToggle.textContent = obj.enabled ? 'På' : 'Av';
-      this.btnInspToggle.classList.toggle('active', obj.enabled);
-    }
-  }
-
   selectPhysicsObject(lineIndex, { focusEditor = false } = {}) {
     this.selectedObjLineIndex = Number.isInteger(lineIndex) ? lineIndex : -1;
     const obj = this.getSelectedPhysicsObject();
@@ -445,7 +445,6 @@ class BasicTerminalApp {
         this.terminalEditorEl.focus();
       }
     } else {
-      this.updateInspectorUI(null);
       this.renderConsoleObjects();
     }
     if (this.consoleDrawTool === 'select') {
@@ -684,6 +683,13 @@ class BasicTerminalApp {
       !this.termEditor
     ) {
       return;
+    }
+    if (this.workspaceMode === 'files') {
+      const f = this.getActiveWorkspaceFile();
+      if (!f || !isBasicFileName(f.name)) {
+        this.closeObjectEditorModal();
+        return;
+      }
     }
     if (document.activeElement && this.objEditorModalEl.contains(document.activeElement)) {
       return;
@@ -1217,12 +1223,54 @@ class BasicTerminalApp {
     this.gfxOverlayCtx.clearRect(0, 0, this.gfxOverlayCanvas.width, this.gfxOverlayCanvas.height);
   }
 
+  syncGfxCanvasResolution(w, h) {
+    const cw = Math.max(64, Math.min(640, Math.trunc(Number(w) || 320)));
+    const ch = Math.max(64, Math.min(400, Math.trunc(Number(h) || 200)));
+    if (this.gfxCanvas && (this.gfxCanvas.width !== cw || this.gfxCanvas.height !== ch)) {
+      this.gfxCanvas.width = cw;
+      this.gfxCanvas.height = ch;
+      this.gfxImageData = null;
+    }
+    if (this.gfxOverlayCanvas && (this.gfxOverlayCanvas.width !== cw || this.gfxOverlayCanvas.height !== ch)) {
+      this.gfxOverlayCanvas.width = cw;
+      this.gfxOverlayCanvas.height = ch;
+    }
+    if (this.consoleScreenWrap) {
+      this.consoleScreenWrap.style.aspectRatio = `${cw} / ${ch}`;
+    }
+    if (this.consoleTitleEl) {
+      this.consoleTitleEl.textContent = `KONSOL ${cw}×${ch} · 16 FÄRGER`;
+    }
+  }
+
+  syncGfxResSelectUI(w, h) {
+    if (!this.gfxResSelect) return;
+    const key = `${w}x${h}`;
+    const existingCustom = this.gfxResSelect.querySelector('option[data-custom="1"]');
+    const hasPreset = Array.from(this.gfxResSelect.options).some(
+      (opt) => opt.dataset.custom !== '1' && opt.value === key
+    );
+    if (hasPreset) {
+      if (existingCustom) existingCustom.remove();
+      this.gfxResSelect.value = key;
+    } else {
+      const opt = existingCustom || document.createElement('option');
+      opt.dataset.custom = '1';
+      opt.value = key;
+      opt.textContent = `${w}×${h} (Anpassad)`;
+      if (!existingCustom) this.gfxResSelect.appendChild(opt);
+      this.gfxResSelect.value = key;
+    }
+  }
+
   canvasPointFromMouseEvent(e) {
-    if (!this.gfxCanvas) return { x: 160, y: 100 };
+    const w = (this.gfxCanvas && this.gfxCanvas.width) || 320;
+    const h = (this.gfxCanvas && this.gfxCanvas.height) || 200;
+    if (!this.gfxCanvas) return { x: Math.floor(w / 2), y: Math.floor(h / 2) };
     const rect = this.gfxCanvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return { x: 160, y: 100 };
-    const x = Math.max(0, Math.min(319, Math.round(((e.clientX - rect.left) / rect.width) * 320)));
-    const y = Math.max(0, Math.min(199, Math.round(((e.clientY - rect.top) / rect.height) * 200)));
+    if (rect.width <= 0 || rect.height <= 0) return { x: Math.floor(w / 2), y: Math.floor(h / 2) };
+    const x = Math.max(0, Math.min(w - 1, Math.round(((e.clientX - rect.left) / rect.width) * w)));
+    const y = Math.max(0, Math.min(h - 1, Math.round(((e.clientY - rect.top) / rect.height) * h)));
     return { x, y };
   }
 
@@ -1278,11 +1326,12 @@ class BasicTerminalApp {
     if (this.physModeSelect) {
       this.physModeSelect.value = String(getPhysicsModeFromCode(codeText));
     }
+    const res = getGfxResolutionFromCode(codeText);
+    this.syncGfxResSelectUI(res.w, res.h);
     const objects = parsePhysicsObjectsFromCode(codeText);
     this.consoleObjectsEl.innerHTML = '';
     const selectedObj = objects.find((o) => o.lineIndex === this.selectedObjLineIndex) || null;
     if (!selectedObj) this.selectedObjLineIndex = -1;
-    this.updateInspectorUI(selectedObj);
     if (this.consoleDrawTool === 'select' && !this._editGizmoDrag) {
       this.drawSelectionGizmo(selectedObj);
     }
@@ -1328,6 +1377,7 @@ class BasicTerminalApp {
           this.setConsoleDrawTool('select');
         }
         this.selectPhysicsObject(obj.lineIndex, { focusEditor: false });
+        this.openObjectEditorModal(obj.lineIndex);
       });
 
       const toggleBtn = document.createElement('button');
@@ -1343,15 +1393,6 @@ class BasicTerminalApp {
           runScene: true,
           flashMsg: `${res.enabled ? '💡 Tände' : '○ Släckte'} objekt #${obj.id}`,
         });
-      });
-
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'console-obj-toggle';
-      editBtn.textContent = '⚙';
-      editBtn.title = `Öppna parameterfönster för objekt #${obj.id}`;
-      editBtn.addEventListener('click', () => {
-        this.openObjectEditorModal(obj.lineIndex);
       });
 
       const delBtn = document.createElement('button');
@@ -1371,7 +1412,6 @@ class BasicTerminalApp {
 
       chip.appendChild(labelBtn);
       chip.appendChild(toggleBtn);
-      chip.appendChild(editBtn);
       chip.appendChild(delBtn);
       frag.appendChild(chip);
     }
@@ -1381,11 +1421,16 @@ class BasicTerminalApp {
   blitGfxCanvas() {
     if (!this.wasm || !this.gfxCanvas || !this.gfxCtx) return;
     if (typeof this.wasm.getGfxBufPtr !== 'function') return;
-    if (typeof this.wasm.isGfxDirty === 'function' && this.wasm.isGfxDirty() === 0 && this.gfxImageData) {
-      return;
-    }
     const w = typeof this.wasm.getGfxWidth === 'function' ? this.wasm.getGfxWidth() : 320;
     const h = typeof this.wasm.getGfxHeight === 'function' ? this.wasm.getGfxHeight() : 200;
+    const sizeChanged = this.gfxCanvas.width !== w || this.gfxCanvas.height !== h;
+    if (sizeChanged) {
+      this.syncGfxCanvasResolution(w, h);
+    }
+    const dirty = typeof this.wasm.isGfxDirty === 'function' ? this.wasm.isGfxDirty() !== 0 : true;
+    if (!sizeChanged && !dirty && this.gfxImageData) {
+      return;
+    }
     const ptr = this.wasm.getGfxBufPtr();
     if (!this.gfxImageData || this.gfxImageData.width !== w || this.gfxImageData.height !== h) {
       this.gfxImageData = this.gfxCtx.createImageData(w, h);
@@ -1397,7 +1442,6 @@ class BasicTerminalApp {
       const liveSel = this.getSelectedPhysicsObject();
       if (liveSel) {
         this.drawSelectionGizmo(liveSel);
-        this.updateInspectorUI(liveSel);
       }
     }
   }
@@ -1419,6 +1463,7 @@ class BasicTerminalApp {
     this.btnFontAuto.classList.toggle('active', this.fontAuto);
     this.setAutocompleteEnabled(this.autocompleteEnabled);
     this.applySplitPercent(this.splitLeftPct, false);
+    this.applyFilesPercent(this.filesLeftPct, false);
     this.setEditorHotReload(this.editorHotReload, false);
     this.setFontSize(this.fontSize);
   }
@@ -1428,6 +1473,15 @@ class BasicTerminalApp {
     document.documentElement.style.setProperty('--split-left', `${this.splitLeftPct}%`);
     if (persist) {
       localStorage.setItem('basic_split_left', String(this.splitLeftPct));
+    }
+  }
+
+  applyFilesPercent(pct, persist = true) {
+    const n = Number(pct);
+    this.filesLeftPct = Number.isFinite(n) ? Math.max(18, Math.min(55, Math.round(n))) : 28;
+    document.documentElement.style.setProperty('--files-left', `${this.filesLeftPct}%`);
+    if (persist) {
+      localStorage.setItem('basic_files_left_pct', String(this.filesLeftPct));
     }
   }
 
@@ -1965,7 +2019,748 @@ class BasicTerminalApp {
     }
   }
 
+  persistWorkspaceFS() {
+    if (this.localDirHandle) return;
+    try {
+      localStorage.setItem(WORKSPACE_FS_STORAGE_KEY, serializeWorkspaceFS(this.workspaceFS));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  getActiveWorkspaceFile() {
+    const id = this.workspaceFS && this.workspaceFS.activeFileId;
+    const node = id && this.workspaceFS.nodes ? this.workspaceFS.nodes[id] : null;
+    return node && node.type === 'file' ? node : null;
+  }
+
+  getSelectedWorkspaceFolderId() {
+    const id = this.workspaceFS && this.workspaceFS.selectedFolderId;
+    const node = id && this.workspaceFS.nodes ? this.workspaceFS.nodes[id] : null;
+    return node && node.type === 'folder' ? id : 'root';
+  }
+
+  cancelFilesAutoSaveTimer() {
+    if (this.filesAutoSaveTimer) {
+      clearTimeout(this.filesAutoSaveTimer);
+      this.filesAutoSaveTimer = 0;
+    }
+  }
+
+  scheduleFilesAutoSave() {
+    if (this.workspaceMode !== 'files' || this.localDirHandle) return;
+    this.cancelFilesAutoSaveTimer();
+    this.filesAutoSaveTimer = setTimeout(() => {
+      this.filesAutoSaveTimer = 0;
+      const f = this.getActiveWorkspaceFile();
+      if (!f || this.workspaceMode !== 'files') return;
+      const nextText = this.termEditor.getText();
+      if (f.content !== nextText) {
+        const res = updateFileContent(this.workspaceFS, f.id, nextText);
+        this.workspaceFS = res.state;
+        this.persistWorkspaceFS();
+      }
+    }, 600);
+  }
+
+  syncFilesEditorToolbar() {
+    const inFiles = this.workspaceMode === 'files';
+    const activeFile = inFiles ? this.getActiveWorkspaceFile() : null;
+    const isBas = Boolean(activeFile && isBasicFileName(activeFile.name));
+    if (this.termEditorBadge) {
+      this.termEditorBadge.textContent = inFiles ? (isBas ? 'BAS' : 'TEXT') : 'EDIT';
+    }
+    if (this.btnTermEditRun) this.btnTermEditRun.classList.toggle('hidden', inFiles);
+    if (this.btnTermEditHotReload) this.btnTermEditHotReload.classList.toggle('hidden', inFiles);
+    if (this.btnTermEditToggleSplit) this.btnTermEditToggleSplit.classList.toggle('hidden', inFiles);
+    if (this.btnTermEditRunBasic) this.btnTermEditRunBasic.classList.toggle('hidden', !(inFiles && isBas));
+    if (this.btnTermEditDownload) this.btnTermEditDownload.classList.toggle('hidden', !(inFiles && activeFile));
+    if (this.filesSourceBadge) {
+      this.filesSourceBadge.textContent = this.localDirHandle ? `📂 ${this.localDirHandle.name}` : 'Webbläsare';
+      this.filesSourceBadge.classList.toggle('is-local', Boolean(this.localDirHandle));
+    }
+    if (this.btnFilesMountLocal) {
+      this.btnFilesMountLocal.textContent = this.localDirHandle ? '✕ Stäng lokal mapp' : '📂 Lokal mapp';
+    }
+  }
+
+  async saveActiveWorkspaceFile({ silent = false } = {}) {
+    this.cancelFilesAutoSaveTimer();
+    const f = this.getActiveWorkspaceFile();
+    if (!f) {
+      if (!silent) {
+        this.editFlashWarn = true;
+        this.editFlashMsg = 'Ingen fil vald — skapa en ny fil med "+ Fil".';
+        this.updateEditStatusBar();
+      }
+      return false;
+    }
+    const content = this.termEditor.getText();
+    if (this.localDirHandle) {
+      const fh = this.localFileHandles.get(f.id);
+      if (fh && typeof fh.createWritable === 'function') {
+        try {
+          const writable = await fh.createWritable();
+          await writable.write(content);
+          await writable.close();
+        } catch (err) {
+          this.editFlashWarn = true;
+          this.editFlashMsg = `Kunde inte skriva till lokal fil: ${err.message}`;
+          this.updateEditStatusBar();
+          return false;
+        }
+      }
+    }
+    const res = updateFileContent(this.workspaceFS, f.id, content);
+    this.workspaceFS = res.state;
+    this.persistWorkspaceFS();
+    this.termEditor.dirty = false;
+    this.editConfirmDiscard = false;
+    if (!silent) {
+      this.editFlashWarn = false;
+      this.editFlashMsg = `✓ Sparad: ${getNodePath(this.workspaceFS, f.id)}`;
+      this.updateEditStatusBar();
+    }
+    return true;
+  }
+
+  async openWorkspaceFile(fileId, { focusEditor = false } = {}) {
+    if (this.workspaceMode === 'files' && this.termEditor.dirty) {
+      await this.saveActiveWorkspaceFile({ silent: true });
+    }
+    const node = this.workspaceFS.nodes[fileId];
+    if (!node || node.type !== 'file') return;
+    if (this.localDirHandle && node._loadedFromDisk !== true) {
+      const fh = this.localFileHandles.get(fileId);
+      if (fh) {
+        try {
+          const diskFile = await fh.getFile();
+          const txt = await diskFile.text();
+          node.content = txt;
+          node._loadedFromDisk = true;
+        } catch (err) {
+          this.editFlashWarn = true;
+          this.editFlashMsg = `Kunde inte läsa filen: ${err.message}`;
+        }
+      }
+    }
+    this.workspaceFS.activeFileId = fileId;
+    if (node.parentId) this.workspaceFS.selectedFolderId = node.parentId;
+    this.persistWorkspaceFS();
+    this.termEditor.loadText(node.content || '', { plainText: !isBasicFileName(node.name) });
+    this._editorPrevRow = -1;
+    this.editFlashWarn = false;
+    this.syncFilesEditorToolbar();
+    if (!isBasicFileName(node.name)) {
+      this.closeObjectEditorModal();
+    }
+    this.renderFilesTree();
+    this.renderEditMode();
+    if (focusEditor && this.terminalEditorEl) {
+      this.terminalEditorEl.focus();
+    }
+  }
+
+  async runActiveWorkspaceBasicFile() {
+    const f = this.getActiveWorkspaceFile();
+    if (!f || !isBasicFileName(f.name) || !this.wasm) return;
+    await this.saveActiveWorkspaceFile({ silent: true });
+    const src = this.termEditor.getText();
+    this.cancelTimers();
+    this.cancelEditHotReloadTimer();
+    this.currentGame = { id: f.id, title: f.name, filename: f.name };
+    const len = this.writeInBuf(src);
+    this.wasm.loadProgram(len);
+    this.syncEditorFromWasm();
+    const isGfx = /\b(?:GCLS|GRES|GFXRES|PSET|LINE|RECT|FRECT|CIRCLE|FCIRCLE|PHYSINIT|PHYSDRAW)\b/i.test(src);
+    this.setWorkspaceMode(isGfx ? 'console' : 'split', {
+      force: true,
+      preserveBuffer: false,
+      focusTarget: isGfx ? 'console' : 'terminal',
+    });
+    this.appendOutput(`RUN ${f.name}\n`);
+    this.wasm.startRun(-1);
+    const out = this.drainWasmOut();
+    if (out) this.appendOutput(out);
+    this.scheduleExecution();
+  }
+
+  downloadActiveWorkspaceFile() {
+    const f = this.getActiveWorkspaceFile();
+    if (!f) return;
+    const text = this.termEditor.getText();
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = f.name || 'fil.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  showFilesInlineForm({ mode, label, defaultValue = '', targetId = null }) {
+    if (!this.filesInlineForm) return;
+    this.filesInlineState = { mode, targetId };
+    if (this.filesInlineLabel) this.filesInlineLabel.textContent = label || '';
+    const isSelect = mode === 'move' || mode === 'delete';
+    if (this.filesInlineInput) {
+      this.filesInlineInput.classList.toggle('hidden', mode === 'move' || mode === 'delete');
+      this.filesInlineInput.value = defaultValue;
+    }
+    if (this.filesInlineSelect) {
+      this.filesInlineSelect.classList.toggle('hidden', mode !== 'move');
+      if (mode === 'move') {
+        this.filesInlineSelect.innerHTML = '';
+        const collectFolders = (fid, prefix = '') => {
+          const folder = this.workspaceFS.nodes[fid];
+          if (!folder || folder.type !== 'folder') return;
+          const opt = document.createElement('option');
+          opt.value = fid;
+          opt.textContent = prefix ? `${prefix}/${folder.name}` : folder.name;
+          this.filesInlineSelect.appendChild(opt);
+          for (const child of getChildren(this.workspaceFS, fid)) {
+            if (child.type === 'folder') {
+              collectFolders(child.id, prefix ? `${prefix}/${folder.name}` : folder.name);
+            }
+          }
+        };
+        collectFolders('root', '');
+      }
+    }
+    this.filesInlineForm.classList.remove('hidden');
+    if (!isSelect && this.filesInlineInput) {
+      this.filesInlineInput.focus();
+      this.filesInlineInput.select();
+    } else if (mode === 'move' && this.filesInlineSelect) {
+      this.filesInlineSelect.focus();
+    } else if (this.btnFilesInlineOk) {
+      this.btnFilesInlineOk.focus();
+    }
+  }
+
+  hideFilesInlineForm() {
+    this.filesInlineState = null;
+    if (this.filesInlineForm) this.filesInlineForm.classList.add('hidden');
+  }
+
+  async submitFilesInlineForm() {
+    const st = this.filesInlineState;
+    if (!st) return;
+    const val = this.filesInlineInput ? this.filesInlineInput.value.trim() : '';
+
+    if (st.mode === 'new-file') {
+      const parentId = st.targetId || this.getSelectedWorkspaceFolderId();
+      if (this.localDirHandle) {
+        const dirH = this.localDirHandles.get(parentId);
+        if (!dirH || !val || val.includes('/') || val.includes('\\')) {
+          this.editFlashWarn = true;
+          this.editFlashMsg = 'Ogiltigt filnamn.';
+          this.updateEditStatusBar();
+          return;
+        }
+        try {
+          const fh = await dirH.getFileHandle(val, { create: true });
+          const res = createFile(this.workspaceFS, parentId, val, '');
+          if (res.error) {
+            this.editFlashWarn = true;
+            this.editFlashMsg = res.error;
+            this.updateEditStatusBar();
+            return;
+          }
+          res.node._loadedFromDisk = true;
+          this.workspaceFS = res.state;
+          this.localFileHandles.set(res.node.id, fh);
+          this.hideFilesInlineForm();
+          await this.openWorkspaceFile(res.node.id, { focusEditor: true });
+          return;
+        } catch (err) {
+          this.editFlashWarn = true;
+          this.editFlashMsg = `Kunde inte skapa lokal fil: ${err.message}`;
+          this.updateEditStatusBar();
+          return;
+        }
+      }
+      const res = createFile(this.workspaceFS, parentId, val, '');
+      if (res.error) {
+        this.editFlashWarn = true;
+        this.editFlashMsg = res.error;
+        this.updateEditStatusBar();
+        return;
+      }
+      this.workspaceFS = res.state;
+      this.persistWorkspaceFS();
+      this.hideFilesInlineForm();
+      await this.openWorkspaceFile(res.node.id, { focusEditor: true });
+      return;
+    }
+
+    if (st.mode === 'new-folder') {
+      const parentId = st.targetId || this.getSelectedWorkspaceFolderId();
+      if (this.localDirHandle) {
+        const dirH = this.localDirHandles.get(parentId);
+        if (!dirH || !val || val.includes('/') || val.includes('\\')) {
+          this.editFlashWarn = true;
+          this.editFlashMsg = 'Ogiltigt mappnamn.';
+          this.updateEditStatusBar();
+          return;
+        }
+        try {
+          const subH = await dirH.getDirectoryHandle(val, { create: true });
+          const res = createFolder(this.workspaceFS, parentId, val);
+          if (res.error) {
+            this.editFlashWarn = true;
+            this.editFlashMsg = res.error;
+            this.updateEditStatusBar();
+            return;
+          }
+          this.workspaceFS = res.state;
+          this.localDirHandles.set(res.node.id, subH);
+          this.hideFilesInlineForm();
+          this.renderFilesTree();
+          return;
+        } catch (err) {
+          this.editFlashWarn = true;
+          this.editFlashMsg = `Kunde inte skapa lokal mapp: ${err.message}`;
+          this.updateEditStatusBar();
+          return;
+        }
+      }
+      const res = createFolder(this.workspaceFS, parentId, val);
+      if (res.error) {
+        this.editFlashWarn = true;
+        this.editFlashMsg = res.error;
+        this.updateEditStatusBar();
+        return;
+      }
+      this.workspaceFS = res.state;
+      this.persistWorkspaceFS();
+      this.hideFilesInlineForm();
+      this.renderFilesTree();
+      return;
+    }
+
+    if (st.mode === 'rename') {
+      if (this.localDirHandle) {
+        this.editFlashWarn = true;
+        this.editFlashMsg = 'Byt namn stöds endast i webbläsarlagring (stäng lokal mapp först).';
+        this.updateEditStatusBar();
+        this.hideFilesInlineForm();
+        return;
+      }
+      const res = renameNode(this.workspaceFS, st.targetId, val);
+      if (res.error) {
+        this.editFlashWarn = true;
+        this.editFlashMsg = res.error;
+        this.updateEditStatusBar();
+        return;
+      }
+      this.workspaceFS = res.state;
+      this.persistWorkspaceFS();
+      this.hideFilesInlineForm();
+      this.syncFilesEditorToolbar();
+      this.renderFilesTree();
+      this.updateEditStatusBar();
+      return;
+    }
+
+    if (st.mode === 'move') {
+      if (this.localDirHandle) {
+        this.editFlashWarn = true;
+        this.editFlashMsg = 'Flytt stöds endast i webbläsarlagring.';
+        this.updateEditStatusBar();
+        this.hideFilesInlineForm();
+        return;
+      }
+      const targetFolderId = this.filesInlineSelect ? this.filesInlineSelect.value : 'root';
+      const res = moveNode(this.workspaceFS, st.targetId, targetFolderId);
+      if (res.error) {
+        this.editFlashWarn = true;
+        this.editFlashMsg = res.error;
+        this.updateEditStatusBar();
+        return;
+      }
+      this.workspaceFS = res.state;
+      this.persistWorkspaceFS();
+      this.hideFilesInlineForm();
+      this.renderFilesTree();
+      this.updateEditStatusBar();
+      return;
+    }
+
+    if (st.mode === 'delete') {
+      const node = this.workspaceFS.nodes[st.targetId];
+      if (!node || node.id === 'root') {
+        this.hideFilesInlineForm();
+        return;
+      }
+      if (this.localDirHandle) {
+        const parentH = this.localDirHandles.get(node.parentId || 'root');
+        if (parentH && typeof parentH.removeEntry === 'function') {
+          try {
+            await parentH.removeEntry(node.name, { recursive: node.type === 'folder' });
+          } catch (err) {
+            this.editFlashWarn = true;
+            this.editFlashMsg = `Kunde inte ta bort från datorn: ${err.message}`;
+            this.updateEditStatusBar();
+            this.hideFilesInlineForm();
+            return;
+          }
+        }
+      }
+      const wasActiveId = this.workspaceFS.activeFileId;
+      const res = deleteNode(this.workspaceFS, st.targetId);
+      if (res.error) {
+        this.editFlashWarn = true;
+        this.editFlashMsg = res.error;
+        this.updateEditStatusBar();
+        this.hideFilesInlineForm();
+        return;
+      }
+      for (const did of res.deletedIds) {
+        this.localDirHandles.delete(did);
+        this.localFileHandles.delete(did);
+      }
+      this.workspaceFS = res.state;
+      this.persistWorkspaceFS();
+      this.hideFilesInlineForm();
+      if (res.deletedIds.includes(wasActiveId)) {
+        const nextFile = this.getActiveWorkspaceFile();
+        if (nextFile) {
+          await this.openWorkspaceFile(nextFile.id);
+        } else {
+          this.termEditor.loadText('', { plainText: true });
+          this.syncFilesEditorToolbar();
+          this.renderFilesTree();
+          this.renderEditMode();
+        }
+      } else {
+        this.renderFilesTree();
+      }
+    }
+  }
+
+  async mountLocalDirectory() {
+    if (typeof window.showDirectoryPicker !== 'function') {
+      this.editFlashWarn = true;
+      this.editFlashMsg = 'Lokal mapp-API stöds bara i Chromium-webbläsare (Chrome/Edge). Använd Importera/Ladda ner istället!';
+      this.updateEditStatusBar();
+      return;
+    }
+    try {
+      const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+      this.localDirHandle = dirHandle;
+      this.localDirHandles.clear();
+      this.localFileHandles.clear();
+
+      const now = Date.now();
+      const state = {
+        version: 1,
+        activeFileId: null,
+        selectedFolderId: 'root',
+        nodes: {
+          root: {
+            id: 'root',
+            name: dirHandle.name || 'Lokal mapp',
+            type: 'folder',
+            parentId: null,
+            expanded: true,
+            updatedAt: now,
+            children: [],
+          },
+        },
+      };
+      this.localDirHandles.set('root', dirHandle);
+
+      const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build']);
+      let idSeq = 1;
+      const scanDir = async (handle, parentId, depth) => {
+        if (depth > 4) return;
+        for await (const [name, entry] of handle.entries()) {
+          if (Object.keys(state.nodes).length > 500) break;
+          if (entry.kind === 'directory') {
+            if (SKIP_DIRS.has(name)) continue;
+            const fid = `ldir_${idSeq++}`;
+            state.nodes[fid] = {
+              id: fid,
+              name,
+              type: 'folder',
+              parentId,
+              expanded: depth < 1,
+              updatedAt: now,
+              children: [],
+            };
+            state.nodes[parentId].children.push(fid);
+            this.localDirHandles.set(fid, entry);
+            await scanDir(entry, fid, depth + 1);
+          } else if (entry.kind === 'file') {
+            const fileObj = await entry.getFile();
+            if (fileObj.size > 512 * 1024) continue;
+            const fid = `lfile_${idSeq++}`;
+            state.nodes[fid] = {
+              id: fid,
+              name,
+              type: 'file',
+              parentId,
+              updatedAt: fileObj.lastModified || now,
+              content: '',
+              _loadedFromDisk: false,
+            };
+            state.nodes[parentId].children.push(fid);
+            this.localFileHandles.set(fid, entry);
+            if (!state.activeFileId) state.activeFileId = fid;
+          }
+        }
+      };
+
+      await scanDir(dirHandle, 'root', 0);
+      this.workspaceFS = state;
+      this.syncFilesEditorToolbar();
+      if (state.activeFileId) {
+        await this.openWorkspaceFile(state.activeFileId, { focusEditor: false });
+      } else {
+        this.termEditor.loadText('', { plainText: true });
+        this.renderFilesTree();
+        this.renderEditMode();
+      }
+      this.editFlashWarn = false;
+      this.editFlashMsg = `📂 Öppnade lokal mapp: ${dirHandle.name}`;
+      this.updateEditStatusBar();
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      this.editFlashWarn = true;
+      this.editFlashMsg = `Kunde inte öppna lokal mapp: ${err.message}`;
+      this.updateEditStatusBar();
+    }
+  }
+
+  async unmountLocalDirectory() {
+    this.localDirHandle = null;
+    this.localDirHandles.clear();
+    this.localFileHandles.clear();
+    this.workspaceFS = deserializeWorkspaceFS(localStorage.getItem(WORKSPACE_FS_STORAGE_KEY));
+    this.syncFilesEditorToolbar();
+    const f = this.getActiveWorkspaceFile();
+    if (f) {
+      await this.openWorkspaceFile(f.id, { focusEditor: false });
+    } else {
+      this.termEditor.loadText('', { plainText: true });
+      this.renderFilesTree();
+      this.renderEditMode();
+    }
+    this.editFlashWarn = false;
+    this.editFlashMsg = 'Återgick till webbläsarens filer';
+    this.updateEditStatusBar();
+  }
+
+  renderFilesTree() {
+    if (!this.filesTreeEl) return;
+    const query = (this.filesSearchInput ? this.filesSearchInput.value : '').trim().toLowerCase();
+    const nodes = this.workspaceFS.nodes;
+    const activeId = this.workspaceFS.activeFileId;
+    const selFolderId = this.getSelectedWorkspaceFolderId();
+    const frag = document.createDocumentFragment();
+
+    let totalFiles = 0;
+    let totalFolders = 0;
+    for (const [id, n] of Object.entries(nodes)) {
+      if (id === 'root') continue;
+      if (n.type === 'folder') totalFolders++;
+      else totalFiles++;
+    }
+
+    const matchesFilter = (nodeId) => {
+      if (!query) return true;
+      const n = nodes[nodeId];
+      if (!n) return false;
+      if (n.name.toLowerCase().includes(query)) return true;
+      if (n.type === 'folder') {
+        return n.children.some((cid) => matchesFilter(cid));
+      }
+      return false;
+    };
+
+    const renderNodeRow = (node, depth) => {
+      if (!matchesFilter(node.id)) return;
+      const row = document.createElement('div');
+      const isFolder = node.type === 'folder';
+      const isActiveFile = !isFolder && node.id === activeId;
+      const isSelFolder = isFolder && node.id === selFolderId;
+      row.className =
+        'files-node-row' +
+        (isActiveFile ? ' active' : '') +
+        (isSelFolder ? ' selected-folder' : '');
+      row.style.paddingLeft = `${6 + depth * 14}px`;
+      row.setAttribute('role', 'treeitem');
+      if (node.id !== 'root' && !this.localDirHandle) {
+        row.draggable = true;
+        row.addEventListener('dragstart', (e) => {
+          this._filesDragNodeId = node.id;
+          if (e.dataTransfer) e.dataTransfer.setData('text/plain', node.id);
+        });
+      }
+      if (isFolder && !this.localDirHandle) {
+        row.addEventListener('dragover', (e) => {
+          if (!this._filesDragNodeId || this._filesDragNodeId === node.id) return;
+          e.preventDefault();
+          row.classList.add('drag-over');
+        });
+        row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+        row.addEventListener('drop', (e) => {
+          e.preventDefault();
+          row.classList.remove('drag-over');
+          const dragId = this._filesDragNodeId;
+          this._filesDragNodeId = null;
+          if (!dragId || dragId === node.id) return;
+          const res = moveNode(this.workspaceFS, dragId, node.id);
+          if (res.error) {
+            this.editFlashWarn = true;
+            this.editFlashMsg = res.error;
+            this.updateEditStatusBar();
+            return;
+          }
+          this.workspaceFS = res.state;
+          this.persistWorkspaceFS();
+          this.renderFilesTree();
+        });
+      }
+
+      const chev = document.createElement('span');
+      chev.className = 'files-node-chevron';
+      chev.textContent = isFolder ? (node.expanded || query ? '▾' : '▸') : '';
+
+      const icon = document.createElement('span');
+      icon.className = 'files-node-icon';
+      icon.textContent = isFolder
+        ? (node.expanded || query ? '📂' : '📁')
+        : (isBasicFileName(node.name) ? '🖥' : '📄');
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'files-node-name';
+      nameEl.textContent = node.name;
+      nameEl.title = getNodePath(this.workspaceFS, node.id);
+
+      const actions = document.createElement('div');
+      actions.className = 'files-node-actions';
+      const mkBtn = (txt, title, cls, onClick) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'files-node-act-btn' + (cls ? ` ${cls}` : '');
+        b.textContent = txt;
+        b.title = title;
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          onClick();
+        });
+        return b;
+      };
+
+      if (isFolder) {
+        actions.appendChild(
+          mkBtn('+📄', 'Ny fil i denna mapp', '', () => {
+            this.workspaceFS.selectedFolderId = node.id;
+            this.showFilesInlineForm({
+              mode: 'new-file',
+              label: `Ny fil i ${node.name}:`,
+              defaultValue: 'anteckning.txt',
+              targetId: node.id,
+            });
+          })
+        );
+        actions.appendChild(
+          mkBtn('+📁', 'Ny undermapp', '', () => {
+            this.workspaceFS.selectedFolderId = node.id;
+            this.showFilesInlineForm({
+              mode: 'new-folder',
+              label: `Ny mapp i ${node.name}:`,
+              defaultValue: 'Ny mapp',
+              targetId: node.id,
+            });
+          })
+        );
+      }
+      if (node.id !== 'root') {
+        if (!this.localDirHandle) {
+          actions.appendChild(
+            mkBtn('✎', 'Byt namn', '', () => {
+              this.showFilesInlineForm({
+                mode: 'rename',
+                label: `Byt namn på ${node.name}:`,
+                defaultValue: node.name,
+                targetId: node.id,
+              });
+            })
+          );
+          actions.appendChild(
+            mkBtn('⇄', 'Flytta till annan mapp', '', () => {
+              this.showFilesInlineForm({
+                mode: 'move',
+                label: `Flytta "${node.name}" till:`,
+                targetId: node.id,
+              });
+            })
+          );
+        }
+        actions.appendChild(
+          mkBtn('🗑', 'Ta bort', 'danger', () => {
+            this.showFilesInlineForm({
+              mode: 'delete',
+              label: `Ta bort "${node.name}"${isFolder ? ' och dess innehåll' : ''}?`,
+              targetId: node.id,
+            });
+          })
+        );
+      }
+
+      row.appendChild(chev);
+      row.appendChild(icon);
+      row.appendChild(nameEl);
+      row.appendChild(actions);
+
+      row.addEventListener('click', () => {
+        if (isFolder) {
+          this.workspaceFS.selectedFolderId = node.id;
+          if (!query) {
+            const toggled = toggleFolderExpanded(this.workspaceFS, node.id);
+            this.workspaceFS = toggled.state;
+          }
+          this.persistWorkspaceFS();
+          this.renderFilesTree();
+        } else {
+          this.openWorkspaceFile(node.id, { focusEditor: true });
+        }
+      });
+
+      frag.appendChild(row);
+      if (isFolder && (node.expanded || query)) {
+        for (const child of getChildren(this.workspaceFS, node.id)) {
+          renderNodeRow(child, depth + 1);
+        }
+      }
+    };
+
+    if (nodes.root) {
+      renderNodeRow(nodes.root, 0);
+    }
+    this.filesTreeEl.innerHTML = '';
+    if (!frag.hasChildNodes()) {
+      const empty = document.createElement('div');
+      empty.className = 'files-empty';
+      empty.textContent = 'Inga matchande filer eller mappar.';
+      this.filesTreeEl.appendChild(empty);
+    } else {
+      this.filesTreeEl.appendChild(frag);
+    }
+    if (this.filesFooterEl) {
+      const selPath = getNodePath(this.workspaceFS, selFolderId) || 'Mina filer';
+      this.filesFooterEl.textContent = `Aktiv mapp: ${selPath} · ${totalFolders} mappar, ${totalFiles} filer`;
+    }
+  }
+
   getProgramLabel() {
+    if (this.workspaceMode === 'files') {
+      const f = this.getActiveWorkspaceFile();
+      return f ? getNodePath(this.workspaceFS, f.id) : 'Ingen fil vald';
+    }
     if (this.currentGame) {
       return `${this.currentGame.title} (${this.currentGame.filename})`;
     }
@@ -1999,6 +2794,7 @@ class BasicTerminalApp {
       this.btnTermEditHotReload.setAttribute('aria-pressed', String(this.editorHotReload));
       this.btnTermEditHotReload.textContent = this.editorHotReload ? 'Hotreload: PÅ' : 'Hotreload';
     }
+    if (this.workspaceMode === 'files') return;
     if (!this.editorHotReload) {
       this.cancelEditHotReloadTimer();
       if (this.workspaceMode !== 'terminal' && this.editFlashMsg.startsWith('⚡ Hotreload')) {
@@ -2020,6 +2816,10 @@ class BasicTerminalApp {
   }
 
   scheduleEditorHotReload() {
+    if (this.workspaceMode === 'files') {
+      this.scheduleFilesAutoSave();
+      return;
+    }
     if (!this.editorHotReload || this.workspaceMode === 'terminal') return;
     this.cancelEditHotReloadTimer();
     this.editHotReloadTimer = setTimeout(() => {
@@ -2039,7 +2839,7 @@ class BasicTerminalApp {
   }
 
   applyEditorHotReload() {
-    if (!this.wasm || !this.editorHotReload || this.workspaceMode === 'terminal') return;
+    if (!this.wasm || !this.editorHotReload || this.workspaceMode === 'terminal' || this.workspaceMode === 'files') return;
     const src = this.termEditor.getText();
     const len = this.writeInBuf(src);
     const code = this.wasm.hotReloadProgram(len);
@@ -2121,10 +2921,34 @@ class BasicTerminalApp {
   }
 
   setWorkspaceMode(mode, { force = false, preserveBuffer = false, focusTarget = null } = {}) {
-    if (mode !== 'terminal' && mode !== 'edit' && mode !== 'split' && mode !== 'console') return;
+    if (
+      mode !== 'terminal' &&
+      mode !== 'edit' &&
+      mode !== 'split' &&
+      mode !== 'console' &&
+      mode !== 'files'
+    ) {
+      return;
+    }
 
     const wasEditorOpen = this.workspaceMode !== 'terminal';
     const nextEditorOpen = mode !== 'terminal';
+    const wasFilesMode = this.workspaceMode === 'files';
+    const nextFilesMode = mode === 'files';
+
+    if (wasFilesMode && !nextFilesMode) {
+      this.cancelFilesAutoSaveTimer();
+      if (!this.localDirHandle && this.termEditor.dirty) {
+        const f = this.getActiveWorkspaceFile();
+        if (f) {
+          const res = updateFileContent(this.workspaceFS, f.id, this.termEditor.getText());
+          this.workspaceFS = res.state;
+          this.persistWorkspaceFS();
+          this.termEditor.dirty = false;
+        }
+      }
+      this.hideFilesInlineForm();
+    }
 
     if (wasEditorOpen && !nextEditorOpen && !force && this.termEditor.dirty && !this.editConfirmDiscard) {
       this.editConfirmDiscard = true;
@@ -2141,27 +2965,48 @@ class BasicTerminalApp {
         this.acDismissed = true;
         this.updateAutocomplete();
       }
-      if (!preserveBuffer) {
-        let src = this.wasm ? this.exportWasmProgram() : '';
-        if (mode === 'console' && this.wasm && this.wasm.getLineCount() === 0) {
-          src = DEFAULT_CONSOLE_STARTER;
-          const len = this.writeInBuf(src);
-          this.wasm.loadProgram(len);
-          this.syncEditorFromWasm();
+      if (nextFilesMode) {
+        if (!wasFilesMode) {
+          this.cancelTimers();
+          this.cancelEditHotReloadTimer();
+          const activeFile = this.getActiveWorkspaceFile();
+          if (activeFile) {
+            this.termEditor.loadText(activeFile.content || '', {
+              plainText: !isBasicFileName(activeFile.name),
+            });
+          } else {
+            this.termEditor.loadText('', { plainText: true });
+          }
+          this._editorPrevRow = -1;
+          this.closeObjectEditorModal();
         }
-        this.termEditor.loadText(src);
-        this._editorPrevRow = -1;
-      }
-      if (mode === 'edit') {
-        this.cancelTimers();
+      } else {
+        if (!preserveBuffer || wasFilesMode) {
+          let src = this.wasm ? this.exportWasmProgram() : '';
+          if (mode === 'console' && this.wasm && this.wasm.getLineCount() === 0) {
+            src = DEFAULT_CONSOLE_STARTER;
+            const len = this.writeInBuf(src);
+            this.wasm.loadProgram(len);
+            this.syncEditorFromWasm();
+          }
+          this.termEditor.loadText(src, { plainText: false });
+          this._editorPrevRow = -1;
+        } else {
+          this.termEditor.plainText = false;
+        }
+        if (mode === 'edit') {
+          this.cancelTimers();
+        }
       }
       this.editConfirmDiscard = false;
-      if (!wasEditorOpen) {
+      if (!wasEditorOpen || wasFilesMode !== nextFilesMode) {
         this.editFlashMsg = '';
         this.editFlashWarn = false;
       }
     } else {
       this.cancelEditHotReloadTimer();
+      this.cancelFilesAutoSaveTimer();
+      this.termEditor.plainText = false;
       this.editConfirmDiscard = false;
       this.editFlashMsg = '';
       this.editFlashWarn = false;
@@ -2173,12 +3018,16 @@ class BasicTerminalApp {
       this.workspaceShell.classList.toggle('mode-edit', mode === 'edit');
       this.workspaceShell.classList.toggle('mode-split', mode === 'split');
       this.workspaceShell.classList.toggle('mode-console', mode === 'console');
+      this.workspaceShell.classList.toggle('mode-files', mode === 'files');
     }
     if (this.terminalEditorEl) {
       this.terminalEditorEl.setAttribute('aria-hidden', String(!nextEditorOpen));
     }
     if (this.consoleStageEl) {
       this.consoleStageEl.setAttribute('aria-hidden', String(mode !== 'console'));
+    }
+    if (this.filesStageEl) {
+      this.filesStageEl.setAttribute('aria-hidden', String(mode !== 'files'));
     }
     if (this.btnEditMode) {
       this.btnEditMode.classList.toggle('active', mode === 'edit');
@@ -2189,6 +3038,9 @@ class BasicTerminalApp {
     if (this.btnConsoleMode) {
       this.btnConsoleMode.classList.toggle('active', mode === 'console');
     }
+    if (this.btnFilesMode) {
+      this.btnFilesMode.classList.toggle('active', mode === 'files');
+    }
     if (this.btnTermEditToggleSplit) {
       this.btnTermEditToggleSplit.textContent = mode === 'edit' ? '◫ Split' : '⛶ Hel';
       this.btnTermEditToggleSplit.title =
@@ -2197,7 +3049,11 @@ class BasicTerminalApp {
           : 'Visa enbart redigering i full bredd (F2)';
     }
 
+    this.syncFilesEditorToolbar();
     this.updateStatusBadge();
+    if (mode === 'files') {
+      this.renderFilesTree();
+    }
     if (nextEditorOpen) {
       this.renderEditMode();
     } else {
@@ -2214,12 +3070,23 @@ class BasicTerminalApp {
       this.terminalEditorEl.focus();
     } else if (target === 'console' && this.consoleStageEl) {
       this.consoleStageEl.focus();
+    } else if (target === 'files' && this.filesStageEl) {
+      this.filesStageEl.focus();
     } else if (this.stageEl) {
       this.stageEl.focus();
     }
   }
 
   saveEditMode(autoRun = false) {
+    if (this.workspaceMode === 'files') {
+      const f = this.getActiveWorkspaceFile();
+      if (autoRun && f && isBasicFileName(f.name)) {
+        this.runActiveWorkspaceBasicFile();
+      } else {
+        this.saveActiveWorkspaceFile();
+      }
+      return;
+    }
     if (!this.wasm) return;
     this.cancelEditHotReloadTimer();
     const { count } = this.commitTermEditorToWasm();
@@ -2397,7 +3264,12 @@ class BasicTerminalApp {
       const { lines, row, col } = this.termEditor;
       const sel = this.termEditor.hasSelection() ? this.termEditor.getSelectedText() : '';
       const selInfo = sel ? ` · Markerat: ${sel.length} tkn` : '';
-      this.termEditorPos.textContent = `Rad ${row + 1}/${lines.length} · Kol ${col + 1}${selInfo}`;
+      if (this.workspaceMode === 'files') {
+        const stats = getWordAndLineStats(this.termEditor.getText());
+        this.termEditorPos.textContent = `Rad ${row + 1}/${lines.length} · Kol ${col + 1} · ${stats.words} ord · ${stats.chars} tkn${selInfo}`;
+      } else {
+        this.termEditorPos.textContent = `Rad ${row + 1}/${lines.length} · Kol ${col + 1}${selInfo}`;
+      }
     }
     if (this.termEditorMsg) {
       this.termEditorMsg.textContent = this.editFlashMsg || '';
@@ -2464,7 +3336,9 @@ class BasicTerminalApp {
         vp.scrollTop = bottom - vp.clientHeight;
       }
     }
-    this.renderConsoleObjects();
+    if (this.workspaceMode !== 'files') {
+      this.renderConsoleObjects();
+    }
     this.updateEditStatusBar();
     this.syncPropertiesCardToCursor();
   }
@@ -2486,6 +3360,16 @@ class BasicTerminalApp {
   }
 
   clearAllEditorCode() {
+    if (this.workspaceMode === 'files') {
+      this.termEditor.clearAll();
+      this.editConfirmDiscard = false;
+      this.editFlashWarn = false;
+      this.editFlashMsg = '✓ Filinnehåll rensat';
+      this.renderEditMode();
+      this.scheduleEditorHotReload();
+      if (this.terminalEditorEl) this.terminalEditorEl.focus();
+      return;
+    }
     this.cancelTimers();
     this.cancelEditHotReloadTimer();
     this.termEditor.clearAll();
@@ -2519,11 +3403,17 @@ class BasicTerminalApp {
       this.syncEditorFromWasm();
       if (autoRun && entry.dialect && entry.dialect.includes('GFX') && this.workspaceMode !== 'console') {
         this.setWorkspaceMode('console', { force: true, preserveBuffer: false, focusTarget: 'console' });
+      } else if (this.workspaceMode === 'files') {
+        this.setWorkspaceMode(autoRun ? 'split' : 'edit', {
+          force: true,
+          preserveBuffer: false,
+          focusTarget: autoRun ? 'terminal' : 'editor',
+        });
       } else if (this.workspaceMode !== 'terminal') {
         if (this.workspaceMode === 'edit' && autoRun) {
           this.setWorkspaceMode('terminal', { force: true, focusTarget: 'terminal' });
         } else {
-          this.termEditor.loadText(this.exportWasmProgram());
+          this.termEditor.loadText(this.exportWasmProgram(), { plainText: false });
           this.editFlashMsg = '';
           this.editConfirmDiscard = false;
           this.renderEditMode();
@@ -2782,6 +3672,11 @@ class BasicTerminalApp {
 
     if (upper === 'CONSOLE' || upper === 'GFX') {
       this.setWorkspaceMode('console');
+      return;
+    }
+
+    if (upper === 'FILES' || upper === 'TEXT') {
+      this.setWorkspaceMode('files');
       return;
     }
 
@@ -3129,9 +4024,20 @@ class BasicTerminalApp {
         }
         return;
       }
+      if (e.key === 'F7' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        if (this.workspaceMode === 'files') {
+          this.setWorkspaceMode('terminal');
+        } else {
+          this.setWorkspaceMode('files');
+        }
+        return;
+      }
       if (
         e.key === 'F6' &&
-        (this.workspaceMode === 'split' || this.workspaceMode === 'console') &&
+        (this.workspaceMode === 'split' ||
+          this.workspaceMode === 'console' ||
+          this.workspaceMode === 'files') &&
         !e.ctrlKey &&
         !e.altKey &&
         !e.metaKey
@@ -3139,6 +4045,7 @@ class BasicTerminalApp {
         e.preventDefault();
         if (this.isEditorFocused()) {
           if (this.workspaceMode === 'console' && this.consoleStageEl) this.consoleStageEl.focus();
+          else if (this.workspaceMode === 'files' && this.filesStageEl) this.filesStageEl.focus();
           else this.stageEl.focus();
         } else if (this.terminalEditorEl) {
           this.terminalEditorEl.focus();
@@ -3201,6 +4108,11 @@ class BasicTerminalApp {
         }
       }
       if (e.key === 'Escape') {
+        if (this.filesInlineState && this.filesInlineForm && !this.filesInlineForm.classList.contains('hidden')) {
+          e.preventDefault();
+          this.hideFilesInlineForm();
+          return;
+        }
         if (this.objEditorModalEl && !this.objEditorModalEl.classList.contains('hidden')) {
           e.preventDefault();
           this.closeObjectEditorModal();
@@ -3209,7 +4121,10 @@ class BasicTerminalApp {
         const inEditor = this.isEditorFocused();
         if (
           this.workspaceMode === 'edit' ||
-          ((this.workspaceMode === 'split' || this.workspaceMode === 'console') && inEditor)
+          ((this.workspaceMode === 'split' ||
+            this.workspaceMode === 'console' ||
+            this.workspaceMode === 'files') &&
+            inEditor)
         ) {
           e.preventDefault();
           this.setWorkspaceMode('terminal');
@@ -3256,6 +4171,7 @@ class BasicTerminalApp {
           e.key === 'F4' ||
           e.key === 'F5' ||
           e.key === 'F6' ||
+          e.key === 'F7' ||
           e.key === 'F11' ||
           (e.altKey && e.key === 'Enter')
         ) {
@@ -3438,10 +4354,12 @@ class BasicTerminalApp {
         e.preventDefault();
 
         if (this.consoleDrawTool === 'select') {
+          const gw = (this.gfxCanvas && this.gfxCanvas.width) || 320;
+          const handleHitR = Math.max(7, Math.round(gw / 36));
           const curSel = this.getSelectedPhysicsObject();
           if (curSel) {
             const handles = this.getObjectHandles(curSel);
-            if (Math.hypot(pt.x - handles.rot.x, pt.y - handles.rot.y) <= 9) {
+            if (Math.hypot(pt.x - handles.rot.x, pt.y - handles.rot.y) <= handleHitR) {
               this._editGizmoDrag = {
                 mode: 'rotate',
                 lineIndex: curSel.lineIndex,
@@ -3453,7 +4371,7 @@ class BasicTerminalApp {
               this.drawSelectionGizmo(this._editGizmoDrag.draft);
               return;
             }
-            if (Math.hypot(pt.x - handles.resize.x, pt.y - handles.resize.y) <= 9) {
+            if (Math.hypot(pt.x - handles.resize.x, pt.y - handles.resize.y) <= handleHitR) {
               this._editGizmoDrag = {
                 mode: 'resize',
                 lineIndex: curSel.lineIndex,
@@ -3506,16 +4424,19 @@ class BasicTerminalApp {
           }
           if (!drag.moved) return;
           const d = drag.draft;
+          const gw = (this.gfxCanvas && this.gfxCanvas.width) || 320;
+          const gh = (this.gfxCanvas && this.gfxCanvas.height) || 200;
           if (drag.mode === 'move') {
-            d.x = Math.max(0, Math.min(319, Math.round(pt.x - drag.offsetX)));
-            d.y = Math.max(0, Math.min(199, Math.round(pt.y - drag.offsetY)));
+            d.x = Math.max(0, Math.min(gw - 1, Math.round(pt.x - drag.offsetX)));
+            d.y = Math.max(0, Math.min(gh - 1, Math.round(pt.y - drag.offsetY)));
           } else if (drag.mode === 'rotate') {
             let deg = Math.round((Math.atan2(pt.y - d.y, pt.x - d.x) * 180) / Math.PI + 90);
             if (e.shiftKey) deg = Math.round(deg / 15) * 15;
             d.angle = normalizeAngleDeg(deg);
           } else if (drag.mode === 'resize') {
             if (d.kind === 'ball') {
-              d.r = Math.max(4, Math.min(80, Math.round(Math.hypot(pt.x - d.x, pt.y - d.y))));
+              const maxR = Math.max(60, Math.round(Math.min(gw, gh) * 0.45));
+              d.r = Math.max(4, Math.min(maxR, Math.round(Math.hypot(pt.x - d.x, pt.y - d.y))));
               d.w = d.r * 2;
               d.h = d.r * 2;
             } else {
@@ -3526,12 +4447,11 @@ class BasicTerminalApp {
               const dy = pt.y - d.y;
               const lx = dx * ca + dy * sa;
               const ly = -dx * sa + dy * ca;
-              d.w = Math.max(8, Math.min(300, Math.round(Math.abs(lx) * 2)));
-              d.h = Math.max(6, Math.min(180, Math.round(Math.abs(ly) * 2)));
+              d.w = Math.max(8, Math.min(gw, Math.round(Math.abs(lx) * 2)));
+              d.h = Math.max(6, Math.min(gh, Math.round(Math.abs(ly) * 2)));
             }
           }
           this.drawSelectionGizmo(d);
-          this.updateInspectorUI(d);
           return;
         }
         if (!this._drawDrag) return;
@@ -3901,11 +4821,26 @@ class BasicTerminalApp {
         }
       });
     }
+    if (this.btnFilesMode) {
+      this.btnFilesMode.addEventListener('click', () => {
+        if (this.workspaceMode === 'files') {
+          this.setWorkspaceMode('terminal');
+        } else {
+          this.setWorkspaceMode('files');
+        }
+      });
+    }
     if (this.btnTermEditRun) {
       this.btnTermEditRun.addEventListener('click', () => this.saveEditMode(true));
     }
+    if (this.btnTermEditRunBasic) {
+      this.btnTermEditRunBasic.addEventListener('click', () => this.runActiveWorkspaceBasicFile());
+    }
     if (this.btnTermEditSave) {
       this.btnTermEditSave.addEventListener('click', () => this.saveEditMode(false));
+    }
+    if (this.btnTermEditDownload) {
+      this.btnTermEditDownload.addEventListener('click', () => this.downloadActiveWorkspaceFile());
     }
     if (this.btnTermEditHotReload) {
       this.btnTermEditHotReload.addEventListener('click', () => {
@@ -3961,93 +4896,6 @@ class BasicTerminalApp {
     }
     if (this.btnDrawBall) {
       this.btnDrawBall.addEventListener('click', () => this.setConsoleDrawTool('ball'));
-    }
-    if (this.btnInspRotLeft) {
-      this.btnInspRotLeft.addEventListener('click', () => {
-        const sel = this.getSelectedPhysicsObject();
-        if (sel) this.applySelectedObjectPatch({ angle: (sel.angle || 0) - 15 });
-      });
-    }
-    if (this.btnInspRotRight) {
-      this.btnInspRotRight.addEventListener('click', () => {
-        const sel = this.getSelectedPhysicsObject();
-        if (sel) this.applySelectedObjectPatch({ angle: (sel.angle || 0) + 15 });
-      });
-    }
-    if (this.btnInspRotReset) {
-      this.btnInspRotReset.addEventListener('click', () => {
-        this.applySelectedObjectPatch({ angle: 0 });
-      });
-    }
-    if (this.inspAngleInput) {
-      this.inspAngleInput.addEventListener('change', () => {
-        const v = Number(this.inspAngleInput.value);
-        if (Number.isFinite(v)) this.applySelectedObjectPatch({ angle: v });
-      });
-    }
-    if (this.inspXInput) {
-      this.inspXInput.addEventListener('change', () => {
-        const v = Number(this.inspXInput.value);
-        if (Number.isFinite(v)) this.applySelectedObjectPatch({ x: Math.round(v) });
-      });
-    }
-    if (this.inspYInput) {
-      this.inspYInput.addEventListener('change', () => {
-        const v = Number(this.inspYInput.value);
-        if (Number.isFinite(v)) this.applySelectedObjectPatch({ y: Math.round(v) });
-      });
-    }
-    if (this.inspSizeAInput) {
-      this.inspSizeAInput.addEventListener('change', () => {
-        const sel = this.getSelectedPhysicsObject();
-        const v = Math.max(2, Math.round(Number(this.inspSizeAInput.value) || 2));
-        if (!sel) return;
-        this.applySelectedObjectPatch(sel.kind === 'ball' ? { r: v } : { w: v });
-      });
-    }
-    if (this.inspSizeBInput) {
-      this.inspSizeBInput.addEventListener('change', () => {
-        const sel = this.getSelectedPhysicsObject();
-        const v = Math.max(2, Math.round(Number(this.inspSizeBInput.value) || 2));
-        if (!sel || sel.kind === 'ball') return;
-        this.applySelectedObjectPatch({ h: v });
-      });
-    }
-    if (this.btnInspStatic) {
-      this.btnInspStatic.addEventListener('click', () => {
-        const sel = this.getSelectedPhysicsObject();
-        if (sel) this.applySelectedObjectPatch({ mass: sel.isStatic ? 1 : 0 });
-      });
-    }
-    if (this.btnInspToggle) {
-      this.btnInspToggle.addEventListener('click', () => {
-        const sel = this.getSelectedPhysicsObject();
-        if (!sel) return;
-        const res = togglePhysicsObjectInCode(this.termEditor.getText(), sel.lineIndex);
-        this.applyCodeEditAndSync(res.text, {
-          cursorRow: sel.lineIndex,
-          cursorCol: 0,
-          runScene: true,
-          flashMsg: `${res.enabled ? '💡 Tände' : '○ Släckte'} objekt #${sel.id}`,
-        });
-      });
-    }
-    if (this.btnInspActivity) {
-      this.btnInspActivity.addEventListener('click', () => {
-        const sel = this.getSelectedPhysicsObject();
-        if (sel) this.openObjectEditorModal(sel.lineIndex, { focusActivities: true });
-      });
-    }
-    if (this.btnInspModal) {
-      this.btnInspModal.addEventListener('click', () => {
-        const sel = this.getSelectedPhysicsObject();
-        if (sel) this.openObjectEditorModal(sel.lineIndex);
-      });
-    }
-    if (this.btnInspDelete) {
-      this.btnInspDelete.addEventListener('click', () => {
-        this.deleteSelectedObject();
-      });
     }
     if (this.btnObjModalClose) {
       this.btnObjModalClose.addEventListener('click', () => this.closeObjectEditorModal());
@@ -4114,7 +4962,14 @@ class BasicTerminalApp {
     }
     if (this.btnNewPhysScene) {
       this.btnNewPhysScene.addEventListener('click', () => {
-        this.applyCodeEditAndSync(DEFAULT_PHYSICS_SCENE_STARTER, {
+        let starter = DEFAULT_PHYSICS_SCENE_STARTER;
+        if (this.gfxResSelect && this.gfxResSelect.value) {
+          const [sw, sh] = this.gfxResSelect.value.split('x').map(Number);
+          if (sw > 0 && sh > 0 && (sw !== 320 || sh !== 200)) {
+            starter = setGfxResolutionInCode(starter, sw, sh).text;
+          }
+        }
+        this.applyCodeEditAndSync(starter, {
           cursorRow: 0,
           cursorCol: 0,
           runScene: true,
@@ -4133,6 +4988,158 @@ class BasicTerminalApp {
           runScene: true,
           flashMsg: `⚙ Fysikläge: ${modeNames[res.mode] || 'Geometri'} (PHYSMODE ${res.mode})`,
         });
+      });
+    }
+    if (this.gfxResSelect) {
+      this.gfxResSelect.addEventListener('change', () => {
+        const [w, h] = String(this.gfxResSelect.value || '320x200').split('x').map(Number);
+        const res = setGfxResolutionInCode(this.termEditor.getText(), w, h);
+        this.syncGfxCanvasResolution(res.w, res.h);
+        this.applyCodeEditAndSync(res.text, {
+          cursorRow: res.lineIndex,
+          cursorCol: 0,
+          runScene: true,
+          flashMsg: `🖥 Upplösning: ${res.w}×${res.h} (GRES ${res.w}, ${res.h})`,
+        });
+      });
+    }
+    if (this.btnFilesNewFile) {
+      this.btnFilesNewFile.addEventListener('click', () => {
+        const fid = this.getSelectedWorkspaceFolderId();
+        const folder = this.workspaceFS.nodes[fid];
+        this.showFilesInlineForm({
+          mode: 'new-file',
+          label: `Ny fil i ${folder ? folder.name : 'Mina filer'}:`,
+          defaultValue: 'anteckning.txt',
+          targetId: fid,
+        });
+      });
+    }
+    if (this.btnFilesNewFolder) {
+      this.btnFilesNewFolder.addEventListener('click', () => {
+        const fid = this.getSelectedWorkspaceFolderId();
+        const folder = this.workspaceFS.nodes[fid];
+        this.showFilesInlineForm({
+          mode: 'new-folder',
+          label: `Ny mapp i ${folder ? folder.name : 'Mina filer'}:`,
+          defaultValue: 'Ny mapp',
+          targetId: fid,
+        });
+      });
+    }
+    if (this.filesUploadInput) {
+      this.filesUploadInput.addEventListener('change', async () => {
+        const files = Array.from(this.filesUploadInput.files || []);
+        this.filesUploadInput.value = '';
+        if (files.length === 0) return;
+        const folderId = this.getSelectedWorkspaceFolderId();
+        let lastCreatedId = null;
+        for (const f of files) {
+          const text = await f.text();
+          let name = f.name || 'importerad.txt';
+          let created = createFile(this.workspaceFS, folderId, name, text);
+          if (created.error) {
+            const dot = name.lastIndexOf('.');
+            const stem = dot > 0 ? name.slice(0, dot) : name;
+            const ext = dot > 0 ? name.slice(dot) : '';
+            for (let n = 2; n <= 99; n++) {
+              const candidate = `${stem}-${n}${ext}`;
+              created = createFile(this.workspaceFS, folderId, candidate, text);
+              if (!created.error) break;
+            }
+          }
+          if (!created.error && created.node) {
+            if (this.localDirHandle) {
+              const dirH = this.localDirHandles.get(folderId);
+              if (dirH && typeof dirH.getFileHandle === 'function') {
+                try {
+                  const fh = await dirH.getFileHandle(created.node.name, { create: true });
+                  const wr = await fh.createWritable();
+                  await wr.write(text);
+                  await wr.close();
+                  created.node._loadedFromDisk = true;
+                  this.localFileHandles.set(created.node.id, fh);
+                } catch {
+                  // Ignore local write error
+                }
+              }
+            }
+            this.workspaceFS = created.state;
+            lastCreatedId = created.node.id;
+          }
+        }
+        this.persistWorkspaceFS();
+        if (lastCreatedId) {
+          await this.openWorkspaceFile(lastCreatedId, { focusEditor: true });
+        } else {
+          this.renderFilesTree();
+        }
+      });
+    }
+    if (this.btnFilesFromBasic) {
+      this.btnFilesFromBasic.addEventListener('click', async () => {
+        const src = (this.wasm ? this.exportWasmProgram() : '') || DEFAULT_PHYSICS_SCENE_STARTER;
+        const baseName =
+          this.currentGame && this.currentGame.filename
+            ? this.currentGame.filename.replace(/\.bas$/i, '')
+            : 'program';
+        const folderId = this.getSelectedWorkspaceFolderId();
+        let res = createFile(this.workspaceFS, folderId, `${baseName}.bas`, src);
+        if (res.error) {
+          for (let n = 2; n <= 99; n++) {
+            res = createFile(this.workspaceFS, folderId, `${baseName}-${n}.bas`, src);
+            if (!res.error) break;
+          }
+        }
+        if (!res.error && res.node) {
+          if (this.localDirHandle) {
+            const dirH = this.localDirHandles.get(folderId);
+            if (dirH && typeof dirH.getFileHandle === 'function') {
+              try {
+                const fh = await dirH.getFileHandle(res.node.name, { create: true });
+                const wr = await fh.createWritable();
+                await wr.write(src);
+                await wr.close();
+                res.node._loadedFromDisk = true;
+                this.localFileHandles.set(res.node.id, fh);
+              } catch {
+                // Ignore local write error
+              }
+            }
+          }
+          this.workspaceFS = res.state;
+          this.persistWorkspaceFS();
+          await this.openWorkspaceFile(res.node.id, { focusEditor: true });
+        }
+      });
+    }
+    if (this.btnFilesMountLocal) {
+      this.btnFilesMountLocal.addEventListener('click', () => {
+        if (this.localDirHandle) {
+          this.unmountLocalDirectory();
+        } else {
+          this.mountLocalDirectory();
+        }
+      });
+    }
+    if (this.filesSearchInput) {
+      this.filesSearchInput.addEventListener('input', () => this.renderFilesTree());
+    }
+    if (this.btnFilesInlineOk) {
+      this.btnFilesInlineOk.addEventListener('click', () => this.submitFilesInlineForm());
+    }
+    if (this.btnFilesInlineCancel) {
+      this.btnFilesInlineCancel.addEventListener('click', () => this.hideFilesInlineForm());
+    }
+    if (this.filesInlineInput) {
+      this.filesInlineInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.submitFilesInlineForm();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.hideFilesInlineForm();
+        }
       });
     }
     if (this.btnObjAllOn) {
@@ -4180,7 +5187,13 @@ class BasicTerminalApp {
     if (this.splitResizer && this.workspaceShell) {
       let dragging = false;
       this.splitResizer.addEventListener('mousedown', (e) => {
-        if (this.workspaceMode !== 'split' && this.workspaceMode !== 'console') return;
+        if (
+          this.workspaceMode !== 'split' &&
+          this.workspaceMode !== 'console' &&
+          this.workspaceMode !== 'files'
+        ) {
+          return;
+        }
         e.preventDefault();
         dragging = true;
         this.splitResizer.classList.add('dragging');
@@ -4190,19 +5203,31 @@ class BasicTerminalApp {
         const rect = this.workspaceShell.getBoundingClientRect();
         if (rect.width <= 0) return;
         const pct = ((e.clientX - rect.left) / rect.width) * 100;
-        this.applySplitPercent(pct, false);
-        this.syncTerminalGeometry();
+        if (this.workspaceMode === 'files') {
+          this.applyFilesPercent(pct, false);
+        } else {
+          this.applySplitPercent(pct, false);
+          this.syncTerminalGeometry();
+        }
       });
       window.addEventListener('mouseup', () => {
         if (!dragging) return;
         dragging = false;
         this.splitResizer.classList.remove('dragging');
-        this.applySplitPercent(this.splitLeftPct, true);
-        this.syncTerminalGeometry();
+        if (this.workspaceMode === 'files') {
+          this.applyFilesPercent(this.filesLeftPct, true);
+        } else {
+          this.applySplitPercent(this.splitLeftPct, true);
+          this.syncTerminalGeometry();
+        }
       });
       this.splitResizer.addEventListener('dblclick', () => {
-        this.applySplitPercent(50, true);
-        this.syncTerminalGeometry();
+        if (this.workspaceMode === 'files') {
+          this.applyFilesPercent(28, true);
+        } else {
+          this.applySplitPercent(50, true);
+          this.syncTerminalGeometry();
+        }
       });
     }
     this.btnEditor.addEventListener('click', () => {

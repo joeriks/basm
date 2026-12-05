@@ -45,6 +45,8 @@ import {
   removeObjectActivityFromCode,
   getPhysicsModeFromCode,
   setPhysicsModeInCode,
+  getGfxResolutionFromCode,
+  setGfxResolutionInCode,
 } from '../public/scene_sync.js';
 import {
   COMMAND_PARAM_SCHEMAS,
@@ -52,6 +54,21 @@ import {
   formatCommandStatement,
   updateCommandInCode,
 } from '../public/cmd_editor.js';
+import {
+  createDefaultWorkspaceFS,
+  serializeWorkspaceFS,
+  deserializeWorkspaceFS,
+  isBasicFileName,
+  getNodePath,
+  getChildren,
+  createFolder,
+  createFile,
+  renameNode,
+  deleteNode,
+  moveNode,
+  updateFileContent,
+  getWordAndLineStats,
+} from '../public/workspace_fs.js';
 
 test('Arithmetic, precedence, scientific notation, and relational operators', async () => {
   const vm = await WasmBasicHarness.create();
@@ -2104,4 +2121,145 @@ test('WASM 2D physics anti-tunneling & anti-crush: fast thin box stops at thin w
   const [plankX, wallX, wallVx] = crushRes.output.trim().split(/\s+/).map(Number);
   assert.ok(plankX < wallX, `Expected pinned plank #2 (${plankX}) not to slice through moving wall #3 (${wallX})`);
   assert.ok(wallVx > 0, `Expected moving static wall #3 to reverse direction when crushing plank against left wall, got vx=${wallVx}`);
+});
+
+test('WASM configurable graphics resolution (GRES/GFXRES, GFXW/GFXH, high-res pixel collision, clamping, reset)', async () => {
+  const vm = await WasmBasicHarness.create();
+
+  // 1) High resolution 640x400 + pixel readback beyond 320x200 + PHYSMODE 1 pixel collision at (500, 300)
+  const hiRes = vm.runProgram([
+    'GRES 640, 400',
+    'GCLS 1',
+    'PSET 630, 390, 10',
+    'FRECT 480, 300, 40, 12, 11',
+    'PHYSINIT 0, 420',
+    'PHYSMODE 1, 1, 0.5',
+    'PHYSBALL 0, 500, 290, 8, 1, 10',
+    'FOR F = 1 TO 15',
+    '  PHYSSTEP 0.033, 4',
+    'NEXT F',
+    'PRINT GFXW; GFXH; POINT(630, 390); POINT(645, 390); PHYSHIT(0)',
+    'END',
+  ].join('\n'));
+  assert.equal(hiRes.status, STATUS.HALTED);
+  assert.equal(vm.exports.getGfxWidth(), 640);
+  assert.equal(vm.exports.getGfxHeight(), 400);
+  assert.deepEqual(vm.getGfxPixelRgba(630, 390), [0xff, 0xec, 0x27, 255]);
+  const [gw, gh, pValid, pOob, hitPix] = hiRes.output.trim().split(/\s+/).map(Number);
+  assert.equal(gw, 640);
+  assert.equal(gh, 400);
+  assert.equal(pValid, 10);
+  assert.equal(pOob, -1);
+  assert.equal(hitPix, 98, 'Expected ball at x=500 to collide with drawn pixel platform at y=300 (PHYS_HIT_PIXELS=98)');
+
+  // 2) Low resolution 160x100 + extreme clamping (10, 9999 -> 64x400)
+  const lowRes = vm.runProgram('GFXRES 160, 100\nPRINT GFXW; GFXH\nEND');
+  assert.equal(lowRes.status, STATUS.HALTED);
+  assert.equal(vm.exports.getGfxWidth(), 160);
+  assert.equal(vm.exports.getGfxHeight(), 100);
+  assert.deepEqual(lowRes.output.trim().split(/\s+/).map(Number), [160, 100]);
+
+  const clampRes = vm.runProgram('GRES 10, 9999\nPRINT GFXW; GFXH\nEND');
+  assert.equal(clampRes.status, STATUS.HALTED);
+  assert.equal(vm.exports.getGfxWidth(), 64);
+  assert.equal(vm.exports.getGfxHeight(), 400);
+  assert.deepEqual(clampRes.output.trim().split(/\s+/).map(Number), [64, 400]);
+
+  // 3) Program without GRES resets back to default 320x200
+  const defRes = vm.runProgram('GCLS 0\nPRINT GFXW; GFXH\nEND');
+  assert.equal(defRes.status, STATUS.HALTED);
+  assert.equal(vm.exports.getGfxWidth(), 320);
+  assert.equal(vm.exports.getGfxHeight(), 200);
+  assert.deepEqual(defRes.output.trim().split(/\s+/).map(Number), [320, 200]);
+});
+
+test('scene_sync getGfxResolutionFromCode/setGfxResolutionInCode and cmd_editor GRES support', () => {
+  assert.deepEqual(getGfxResolutionFromCode('GCLS 1\nEND'), { w: 320, h: 200 });
+  assert.deepEqual(getGfxResolutionFromCode('10 GRES 640, 400\n20 END'), { w: 640, h: 400 });
+  assert.deepEqual(getGfxResolutionFromCode('GFXRES 480, 270'), { w: 480, h: 270 });
+
+  // Starter physics scene auto-adapts PHYSBOUNDS & HUD width on resolution changes
+  const up = setGfxResolutionInCode(DEFAULT_PHYSICS_SCENE_STARTER, 640, 400);
+  assert.equal(up.w, 640);
+  assert.equal(up.h, 400);
+  assert.ok(up.text.includes('GRES 640, 400'));
+  assert.ok(up.text.includes('PHYSBOUNDS 0, 14, 640, 396, 0.72'));
+  assert.ok(up.text.includes('FRECT 0, 0, 640, 13, 0'));
+  assert.ok(up.text.includes('LINE 0, 13, 639, 13, 12'));
+
+  // Updating existing GRES keeps bounds synchronized
+  const second = setGfxResolutionInCode(up.text, 480, 270);
+  assert.deepEqual(getGfxResolutionFromCode(second.text), { w: 480, h: 270 });
+  assert.ok(second.text.includes('PHYSBOUNDS 0, 14, 480, 266, 0.72'));
+  assert.ok(second.text.includes('FRECT 0, 0, 480, 13, 0'));
+
+  // Line-numbered BASIC gets a clean inserted line number
+  const numbered = setGfxResolutionInCode('10 REM DEMO\n20 GCLS 1\n30 END', 256, 192);
+  assert.equal(numbered.text, '10 REM DEMO\n15 GRES 256, 192\n20 GCLS 1\n30 END');
+
+  // cmd_editor supports GRES parameters
+  const pGres = parseCommandAtColumn('GRES 480, 270', 1);
+  assert.ok(pGres && pGres.cmd === 'GRES');
+  assert.equal(pGres.values.w, 480);
+  assert.equal(pGres.values.h, 270);
+  const uGres = updateCommandInCode('GRES 480, 270', 0, pGres, { w: 640, h: 400 });
+  assert.equal(uGres.lineText, 'GRES 640, 400');
+});
+
+test('workspace_fs virtual files/folders CRUD + TerminalCodeEditor plainText mode', () => {
+  const s0 = createDefaultWorkspaceFS();
+  assert.ok(s0.activeFileId && s0.nodes[s0.activeFileId]);
+  assert.equal(isBasicFileName('studsboll.bas'), true);
+  assert.equal(isBasicFileName('välkommen.txt'), false);
+
+  // Serialization roundtrip
+  const rt = deserializeWorkspaceFS(serializeWorkspaceFS(s0));
+  assert.equal(rt.nodes.root.name, 'Mina filer');
+  assert.equal(getNodePath(rt, 'file_welcome'), 'Anteckningar/välkommen.txt');
+
+  // Create folder & file, sort folders before files
+  const fRes = createFolder(rt, 'root', 'Dagbok');
+  assert.ok(!fRes.error && fRes.node);
+  const fileRes = createFile(fRes.state, fRes.node.id, '2026.txt', 'Hej världen\nRad två');
+  assert.ok(!fileRes.error && fileRes.node);
+  assert.equal(getNodePath(fileRes.state, fileRes.node.id), 'Dagbok/2026.txt');
+
+  const rootKids = getChildren(fileRes.state, 'root');
+  assert.equal(rootKids.every((k) => k.type === 'folder'), true);
+
+  // Update content + stats
+  const uRes = updateFileContent(fileRes.state, fileRes.node.id, 'Ett två tre\nfyra');
+  assert.deepEqual(getWordAndLineStats(uRes.node.content), { lines: 2, words: 4, chars: 16 });
+
+  // Rename + duplicate guard
+  const rnOk = renameNode(uRes.state, fileRes.node.id, 'journal.md');
+  assert.ok(!rnOk.error);
+  assert.equal(getNodePath(rnOk.state, fileRes.node.id), 'Dagbok/journal.md');
+  const dupFile = createFile(rnOk.state, fRes.node.id, 'JOURNAL.md', '');
+  assert.ok(dupFile.error);
+
+  // Move folder cycle prevention + valid file move
+  const nestedDir = createFolder(rnOk.state, fRes.node.id, 'Arkiv');
+  const cycleMove = moveNode(nestedDir.state, fRes.node.id, nestedDir.node.id);
+  assert.ok(cycleMove.error);
+  const mvOk = moveNode(nestedDir.state, fileRes.node.id, nestedDir.node.id);
+  assert.ok(!mvOk.error);
+  assert.equal(getNodePath(mvOk.state, fileRes.node.id), 'Dagbok/Arkiv/journal.md');
+
+  // Recursive delete folder removes child file too
+  const delRes = deleteNode(mvOk.state, fRes.node.id);
+  assert.ok(delRes.deletedIds.includes(fileRes.node.id));
+  assert.ok(delRes.deletedIds.includes(nestedDir.node.id));
+  assert.equal(delRes.state.nodes[fileRes.node.id], undefined);
+
+  // Plain-text editor mode must not auto-add "10 " or auto-number on Enter
+  const te = new TerminalCodeEditor('');
+  te.loadText('', { plainText: true });
+  assert.deepEqual(te.lines, ['']);
+  assert.equal(te.col, 0);
+  te.insertText('10 anteckning');
+  te.insertNewLine();
+  assert.deepEqual(te.lines, ['10 anteckning', '']);
+  assert.equal(te.row, 1);
+  assert.equal(te.col, 0);
 });

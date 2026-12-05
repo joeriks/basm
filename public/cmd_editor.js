@@ -26,8 +26,8 @@ function pText(key, label, desc, defaultVal = '', optional = false) {
 
 const BALL_PARAMS = [
   pNum('id', 'Objekt-ID', 'Unikt nummer (0–63) som identifierar objektet i fysikmotorn.', 0, 0, 63, 1),
-  pNum('x', 'Position X', 'Vågrät mittpunkt på 320×200-skärmen (0 = vänster, 319 = höger).', 160, -200, 520, 1),
-  pNum('y', 'Position Y', 'Lodrät mittpunkt på skärmen (0 = topp, 199 = botten).', 100, -200, 400, 1),
+  pNum('x', 'Position X', 'Vågrät mittpunkt på grafikskärmen (0 = vänster).', 160, -200, 740, 1),
+  pNum('y', 'Position Y', 'Lodrät mittpunkt på grafikskärmen (0 = topp).', 100, -200, 500, 1),
   pNum('r', 'Radie', 'Bollens radie i pixlar (t.ex. 4–60).', 8, 2, 160, 1),
   pMass('mass', 'Massa', '0 = fast/orörlig boll, >0 = påverkas av tyngdkraft och krockar.', 1),
   pColor('color', 'Färg (0–15)', 'Färgindex ur konsolens 16-färgspalett.', 10, true),
@@ -38,10 +38,10 @@ const BALL_PARAMS = [
 
 const BOX_PARAMS = [
   pNum('id', 'Objekt-ID', 'Unikt nummer (0–63) som identifierar objektet i fysikmotorn.', 0, 0, 63, 1),
-  pNum('x', 'Position X', 'Vågrät mittpunkt på 320×200-skärmen (0 = vänster, 319 = höger).', 160, -200, 520, 1),
-  pNum('y', 'Position Y', 'Lodrät mittpunkt på skärmen (0 = topp, 199 = botten).', 100, -200, 400, 1),
-  pNum('w', 'Bredd', 'Lådans bredd i pixlar.', 24, 4, 320, 1),
-  pNum('h', 'Höjd', 'Lådans höjd i pixlar.', 16, 4, 200, 1),
+  pNum('x', 'Position X', 'Vågrät mittpunkt på grafikskärmen (0 = vänster).', 160, -200, 740, 1),
+  pNum('y', 'Position Y', 'Lodrät mittpunkt på grafikskärmen (0 = topp).', 100, -200, 500, 1),
+  pNum('w', 'Bredd', 'Lådans bredd i pixlar.', 24, 4, 640, 1),
+  pNum('h', 'Höjd', 'Lådans höjd i pixlar.', 16, 4, 400, 1),
   pMass('mass', 'Massa', '0 = fast vägg/ramp, >0 = rörlig låda som kan falla och tippa.', 0),
   pColor('color', 'Färg (0–15)', 'Färgindex ur konsolens 16-färgspalett.', 6, true),
   pNum('bounce', 'Studs (elasticitet)', 'Fart som bevaras vid krock (0.0 = ingen studs, 1.0 = full studs).', 0.5, 0, 1, 0.05, true),
@@ -77,10 +77,10 @@ export const COMMAND_PARAM_SCHEMAS = {
     title: 'PHYSBOUNDS — Världens väggar & golv',
     desc: 'Bestämmer skärmramen som objekt studsar mot (ange 0 som enda värde för att stänga av gränser).',
     params: [
-      pNum('x0', 'Vänsterkant (X0)', 'Minsta X-koordinat innan vänster vägg.', 0, -200, 320, 1),
-      pNum('y0', 'Överkant (Y0)', 'Minsta Y-koordinat (t.ex. 14 under HUD-raden).', 0, -200, 200, 1, true),
-      pNum('x1', 'Högerkant (X1)', 'Största X-koordinat vid höger vägg (max 320).', 320, 10, 520, 1, true),
-      pNum('y1', 'Golv (Y1)', 'Största Y-koordinat vid golvet (max 200).', 200, 10, 400, 1, true),
+      pNum('x0', 'Vänsterkant (X0)', 'Minsta X-koordinat innan vänster vägg.', 0, -200, 640, 1),
+      pNum('y0', 'Överkant (Y0)', 'Minsta Y-koordinat (t.ex. 14 under HUD-raden).', 0, -200, 400, 1, true),
+      pNum('x1', 'Högerkant (X1)', 'Största X-koordinat vid höger vägg (upp till 640).', 320, 10, 800, 1, true),
+      pNum('y1', 'Golv (Y1)', 'Största Y-koordinat vid golvet (upp till 400).', 200, 10, 600, 1, true),
       pNum('bounce', 'Väggstuds', 'Hur mycket golv och väggar studsar (0.0–1.0).', 0.7, 0, 1, 0.05, true),
     ],
   },
@@ -262,9 +262,25 @@ export const COMMAND_PARAM_SCHEMAS = {
       pColor('outline', 'Konturfärg', 'Färgindex för kanter (0–15), eller -1 för inga kanter.', 7, true),
     ],
   },
+  GRES: {
+    title: 'GRES — Välj grafikskärmens upplösning',
+    desc: 'Ställer in bredd och höjd på grafikskärmen (64–640 × 64–400 pixlar).',
+    params: [
+      pNum('w', 'Bredd (px)', 'Skärmens bredd i pixlar (t.ex. 160, 256, 320, 480 eller 640).', 320, 64, 640, 1, true),
+      pNum('h', 'Höjd (px)', 'Skärmens höjd i pixlar (t.ex. 100, 192, 200, 240, 270 eller 400).', 200, 64, 400, 1, true),
+    ],
+  },
+  GFXRES: {
+    title: 'GFXRES — Välj grafikskärmens upplösning',
+    desc: 'Alias för GRES: ställer in bredd och höjd på grafikskärmen (64–640 × 64–400 px).',
+    params: [
+      pNum('w', 'Bredd (px)', 'Skärmens bredd i pixlar (64–640).', 320, 64, 640, 1, true),
+      pNum('h', 'Höjd (px)', 'Skärmens höjd i pixlar (64–400).', 200, 64, 400, 1, true),
+    ],
+  },
   GCLS: {
     title: 'GCLS — Rensa grafikskärmen',
-    desc: 'Fyller hela 320×200-skärmen med vald bakgrundsfärg.',
+    desc: 'Fyller hela grafikskärmen med vald bakgrundsfärg.',
     params: [pColor('color', 'Bakgrundsfärg', 'Färgindex (0–15).', 0, true)],
   },
   COLOR: {
@@ -420,8 +436,8 @@ export const COMMAND_PARAM_SCHEMAS = {
     title: 'FLOOD — Fyll slutet område',
     desc: 'Fyller sammanhängande pixlar av samma färg utgående från (X, Y).',
     params: [
-      pNum('x', 'Start X', 'Startpixel X.', 160, 0, 319, 1),
-      pNum('y', 'Start Y', 'Startpixel Y.', 100, 0, 199, 1),
+      pNum('x', 'Start X', 'Startpixel X.', 160, 0, 639, 1),
+      pNum('y', 'Start Y', 'Startpixel Y.', 100, 0, 399, 1),
       pColor('color', 'Ny färg', 'Färg att fylla med (0–15).', 9, true),
     ],
   },
@@ -429,8 +445,8 @@ export const COMMAND_PARAM_SCHEMAS = {
     title: 'GSCROLL — Rulla skärmbild',
     desc: 'Skjuter hela skärmbilden DX, DY pixlar och fyller kanten med färg.',
     params: [
-      pNum('dx', 'Skjut X', 'Pixlar vågrätt (+ höger, - vänster).', 0, -320, 320, 1),
-      pNum('dy', 'Skjut Y', 'Pixlar lodrätt (+ nedåt, - uppåt).', 0, -200, 200, 1),
+      pNum('dx', 'Skjut X', 'Pixlar vågrätt (+ höger, - vänster).', 0, -640, 640, 1),
+      pNum('dy', 'Skjut Y', 'Pixlar lodrätt (+ nedåt, - uppåt).', 0, -400, 400, 1),
       pColor('fill', 'Kantfärg', 'Färg på nya blottade kanter (0–15).', 0, true),
     ],
   },
@@ -438,8 +454,8 @@ export const COMMAND_PARAM_SCHEMAS = {
     title: 'GRAD — Vertikal toningsbakgrund',
     desc: 'Ritar en mönstrad retrotone (Bayer 2×2-dithering) mellan rad Y0 och Y1.',
     params: [
-      pNum('y0', 'Start Y0', 'Översta raden (0–199).', 14, 0, 199, 1),
-      pNum('y1', 'Slut Y1', 'Nedersta raden (0–199).', 185, 0, 199, 1),
+      pNum('y0', 'Start Y0', 'Översta raden (0–399).', 14, 0, 399, 1),
+      pNum('y1', 'Slut Y1', 'Nedersta raden (0–399).', 185, 0, 399, 1),
       pColor('col1', 'Övre färg', 'Färg upptill (0–15).', 1, false),
       pColor('col2', 'Undre färg', 'Färg nedtill (0–15).', 2, false),
     ],
@@ -456,10 +472,10 @@ export const COMMAND_PARAM_SCHEMAS = {
     title: 'CLIP — Urklippsrektangel',
     desc: 'Begränsar all pixelritning till rutan (X, Y, B, H); lämna tomt för fullskärm.',
     params: [
-      pNum('x', 'Vänster X', 'Vänsterkant (0–319).', 0, 0, 319, 1, true),
-      pNum('y', 'Topp Y', 'Överkant (0–199).', 0, 0, 199, 1, true),
-      pNum('w', 'Bredd', 'Bredd i pixlar.', 320, 0, 320, 1, true),
-      pNum('h', 'Höjd', 'Höjd i pixlar.', 200, 0, 200, 1, true),
+      pNum('x', 'Vänster X', 'Vänsterkant (0–639).', 0, 0, 639, 1, true),
+      pNum('y', 'Topp Y', 'Överkant (0–399).', 0, 0, 399, 1, true),
+      pNum('w', 'Bredd', 'Bredd i pixlar.', 320, 0, 640, 1, true),
+      pNum('h', 'Höjd', 'Höjd i pixlar.', 200, 0, 400, 1, true),
     ],
   },
   GTEXT: {

@@ -1,5 +1,4 @@
 import { BasicVM } from "./runtime";
-import { GFX_W, GFX_H } from "./gfx";
 
 const BUF_CAP: i32 = 262144;
 const inBuf = new StaticArray<u8>(BUF_CAP);
@@ -154,11 +153,16 @@ export function getScreenClearedFlag(): i32 {
 }
 
 export function getGfxWidth(): i32 {
-  return GFX_W;
+  return vm.gfx.width;
 }
 
 export function getGfxHeight(): i32 {
-  return GFX_H;
+  return vm.gfx.height;
+}
+
+export function setGfxResolution(w: i32, h: i32): void {
+  vm.gfx.setResolution(w, h);
+  vm.phys.syncDefaultBounds(<f64>vm.gfx.width, <f64>vm.gfx.height);
 }
 
 export function getGfxBufPtr(): usize {

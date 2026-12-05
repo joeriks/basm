@@ -335,9 +335,9 @@ export function removePhysicsObjectFromCode(text, lineIndex) {
 export const PHYSICS_PARAM_SCHEMA = {
   ball: [
     { key: 'id', label: 'Objekt-ID', desc: 'Unikt nummer (0–63) som identifierar objektet i fysikmotorn och koden.', min: 0, max: 63, step: 1 },
-    { key: 'x', label: 'Position X', desc: 'Vågrät mittpunkt på 320×200-skärmen (0 = vänster, 319 = höger).', min: -100, max: 420, step: 1 },
-    { key: 'y', label: 'Position Y', desc: 'Lodrät mittpunkt på skärmen (0 = topp, 199 = botten).', min: -100, max: 300, step: 1 },
-    { key: 'r', label: 'Radie', desc: 'Bollens radie i pixlar (t.ex. 4–60).', min: 2, max: 120, step: 1 },
+    { key: 'x', label: 'Position X', desc: 'Vågrät mittpunkt på grafikskärmen (0 = vänster).', min: -200, max: 740, step: 1 },
+    { key: 'y', label: 'Position Y', desc: 'Lodrät mittpunkt på grafikskärmen (0 = topp).', min: -200, max: 500, step: 1 },
+    { key: 'r', label: 'Radie', desc: 'Bollens radie i pixlar (t.ex. 4–60).', min: 2, max: 160, step: 1 },
     { key: 'mass', label: 'Massa', desc: 'Vikt i fysikmotorn. 0 = fast/orörlig boll, >0 = påverkas av tyngdkraft och krockar.', min: 0, max: 100, step: 0.1 },
     { key: 'color', label: 'Färg (0–15)', desc: 'Färgindex ur konsolens 16-färgspalett.', min: 0, max: 15, step: 1 },
     { key: 'bounce', label: 'Studs (elasticitet)', desc: 'Hur mycket fart som bevaras vid krock (0.0 = ingen studs, 1.0 = full studs).', min: 0, max: 1, step: 0.05 },
@@ -346,10 +346,10 @@ export const PHYSICS_PARAM_SCHEMA = {
   ],
   box: [
     { key: 'id', label: 'Objekt-ID', desc: 'Unikt nummer (0–63) som identifierar objektet i fysikmotorn och koden.', min: 0, max: 63, step: 1 },
-    { key: 'x', label: 'Position X', desc: 'Vågrät mittpunkt på 320×200-skärmen (0 = vänster, 319 = höger).', min: -100, max: 420, step: 1 },
-    { key: 'y', label: 'Position Y', desc: 'Lodrät mittpunkt på skärmen (0 = topp, 199 = botten).', min: -100, max: 300, step: 1 },
-    { key: 'w', label: 'Bredd', desc: 'Lådans bredd i pixlar.', min: 4, max: 320, step: 1 },
-    { key: 'h', label: 'Höjd', desc: 'Lådans höjd i pixlar.', min: 4, max: 200, step: 1 },
+    { key: 'x', label: 'Position X', desc: 'Vågrät mittpunkt på grafikskärmen (0 = vänster).', min: -200, max: 740, step: 1 },
+    { key: 'y', label: 'Position Y', desc: 'Lodrät mittpunkt på grafikskärmen (0 = topp).', min: -200, max: 500, step: 1 },
+    { key: 'w', label: 'Bredd', desc: 'Lådans bredd i pixlar.', min: 4, max: 640, step: 1 },
+    { key: 'h', label: 'Höjd', desc: 'Lådans höjd i pixlar.', min: 4, max: 400, step: 1 },
     { key: 'mass', label: 'Massa', desc: '0 = fast vägg/ramp, >0 = rörlig låda.', min: 0, max: 100, step: 0.1 },
     { key: 'color', label: 'Färg (0–15)', desc: 'Färgindex ur konsolens 16-färgspalett.', min: 0, max: 15, step: 1 },
     { key: 'bounce', label: 'Studs (elasticitet)', desc: 'Hur mycket fart som bevaras vid krock (0.0 = ingen studs, 1.0 = full studs).', min: 0, max: 1, step: 0.05 },
@@ -664,4 +664,151 @@ export function setPhysicsModeInCode(text, mode) {
   const insertIdx = afterIdx + 1;
   lines.splice(insertIdx, 0, lineStr);
   return { text: lines.join('\n'), mode: clamped, lineIndex: insertIdx };
+}
+
+export const GFX_RESOLUTIONS = [
+  { w: 160, h: 100, label: '160×100 (Retro låg)' },
+  { w: 256, h: 192, label: '256×192 (4:3 Retro)' },
+  { w: 320, h: 200, label: '320×200 (Standard)' },
+  { w: 320, h: 240, label: '320×240 (4:3 QVGA)' },
+  { w: 480, h: 270, label: '480×270 (16:9 Bred)' },
+  { w: 640, h: 400, label: '640×400 (Hög)' },
+];
+
+export const GFX_MIN_W = 64;
+export const GFX_MIN_H = 64;
+export const GFX_MAX_W = 640;
+export const GFX_MAX_H = 400;
+
+export function clampGfxResolution(w, h) {
+  const nw = Math.trunc(Number(w));
+  const nh = Math.trunc(Number(h));
+  const cw = Number.isFinite(nw) ? Math.max(GFX_MIN_W, Math.min(GFX_MAX_W, nw)) : 320;
+  const ch = Number.isFinite(nh) ? Math.max(GFX_MIN_H, Math.min(GFX_MAX_H, nh)) : 200;
+  return { w: cw, h: ch };
+}
+
+const GRES_LINE_RE = /^(\s*(?:\d+\s+)?)(GRES|GFXRES)\s+(.+)$/i;
+const PHYSBOUNDS_LINE_RE = /^(\s*(?:\d+\s+)?)(PHYSBOUNDS)\s+(.+)$/i;
+const STARTER_HUD_FRECT_RE = /^(\s*(?:\d+\s+)?)FRECT\s+0\s*,\s*0\s*,\s*(\d+)\s*,\s*13\s*,\s*0(\s*)$/i;
+const STARTER_HUD_LINE_RE = /^(\s*(?:\d+\s+)?)LINE\s+0\s*,\s*13\s*,\s*(\d+)\s*,\s*13\s*,\s*12(\s*)$/i;
+
+export function getGfxResolutionFromCode(text) {
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(GRES_LINE_RE);
+    if (!m) continue;
+    const args = parseNumericArgList(m[3]);
+    if (args.length >= 2 && !Number.isNaN(args[0]) && !Number.isNaN(args[1])) {
+      return clampGfxResolution(args[0], args[1]);
+    }
+  }
+  return { w: 320, h: 200 };
+}
+
+function adaptStarterBoundsAndHud(lines, prevW, prevH, nextW, nextH) {
+  for (let i = 0; i < lines.length; i++) {
+    const bm = lines[i].match(PHYSBOUNDS_LINE_RE);
+    if (bm) {
+      const rawTail = splitTrailingRemark(bm[3]);
+      const parts = rawTail.split(',').map((s) => s.trim()).filter(Boolean);
+      if (parts.length >= 4) {
+        const x1 = Number(parts[2]);
+        const y1 = Number(parts[3]);
+        if (x1 === prevW && (y1 === prevH || y1 === prevH - 4)) {
+          parts[2] = String(nextW);
+          parts[3] = String(y1 === prevH - 4 ? Math.max(20, nextH - 4) : nextH);
+          lines[i] = `${bm[1]}${bm[2]} ${parts.join(', ')}`;
+        }
+      }
+      continue;
+    }
+    const fm = lines[i].match(STARTER_HUD_FRECT_RE);
+    if (fm && Number(fm[2]) === prevW) {
+      lines[i] = `${fm[1]}FRECT 0, 0, ${nextW}, 13, 0${fm[3] || ''}`;
+      continue;
+    }
+    const lm = lines[i].match(STARTER_HUD_LINE_RE);
+    if (lm && Number(lm[2]) === prevW - 1) {
+      lines[i] = `${lm[1]}LINE 0, 13, ${nextW - 1}, 13, 12${lm[3] || ''}`;
+    }
+  }
+}
+
+export function setGfxResolutionInCode(text, w, h) {
+  const { w: cw, h: ch } = clampGfxResolution(w, h);
+  const raw = String(text || '');
+  const prev = getGfxResolutionFromCode(raw);
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '10') {
+    const lineStr = trimmed === '10' ? `10 GRES ${cw}, ${ch}` : `GRES ${cw}, ${ch}`;
+    return { text: lineStr, w: cw, h: ch, lineIndex: 0 };
+  }
+
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  let gresIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(GRES_LINE_RE);
+    if (m) {
+      lines[i] = `${m[1]}GRES ${cw}, ${ch}`;
+      gresIdx = i;
+      break;
+    }
+  }
+
+  if (gresIdx >= 0) {
+    adaptStarterBoundsAndHud(lines, prev.w, prev.h, cw, ch);
+    return { text: lines.join('\n'), w: cw, h: ch, lineIndex: gresIdx };
+  }
+
+  const usesNumbers = lines.some((l) => /^\s*\d+\b/.test(l));
+  let insertIdx = 0;
+  while (
+    insertIdx < lines.length &&
+    (lines[insertIdx].trim() === '' || /^\s*(?:\d+\s+)?(?:REM\b|')/i.test(lines[insertIdx]))
+  ) {
+    insertIdx++;
+  }
+  if (insertIdx >= lines.length) {
+    insertIdx = lines.length;
+  }
+
+  if (!usesNumbers) {
+    lines.splice(insertIdx, 0, `GRES ${cw}, ${ch}`);
+    adaptStarterBoundsAndHud(lines, prev.w, prev.h, cw, ch);
+    return { text: lines.join('\n'), w: cw, h: ch, lineIndex: insertIdx };
+  }
+
+  const prevNum = insertIdx > 0 ? getLineNumAt(lines[insertIdx - 1]) : null;
+  const nextNum = insertIdx < lines.length ? getLineNumAt(lines[insertIdx]) : null;
+  let newLineNum = 10;
+
+  if (prevNum !== null && nextNum !== null) {
+    const gap = nextNum - prevNum;
+    if (gap <= 1) {
+      const m = lines[insertIdx].match(/^(\s*\d+\s+)(.*)$/);
+      if (m) {
+        lines[insertIdx] = `${m[1]}GRES ${cw}, ${ch} : ${m[2]}`;
+        adaptStarterBoundsAndHud(lines, prev.w, prev.h, cw, ch);
+        return { text: lines.join('\n'), w: cw, h: ch, lineIndex: insertIdx };
+      }
+    }
+    newLineNum = prevNum + Math.max(1, Math.min(5, Math.floor(gap / 2)));
+  } else if (prevNum === null && nextNum !== null) {
+    if (nextNum <= 1) {
+      const m = lines[insertIdx].match(/^(\s*\d+\s+)(.*)$/);
+      if (m) {
+        lines[insertIdx] = `${m[1]}GRES ${cw}, ${ch} : ${m[2]}`;
+        adaptStarterBoundsAndHud(lines, prev.w, prev.h, cw, ch);
+        return { text: lines.join('\n'), w: cw, h: ch, lineIndex: insertIdx };
+      }
+    }
+    newLineNum = nextNum > 5 ? nextNum - 5 : nextNum - 1;
+  } else if (prevNum !== null) {
+    newLineNum = prevNum + 10;
+  }
+
+  lines.splice(insertIdx, 0, `${newLineNum} GRES ${cw}, ${ch}`);
+  adaptStarterBoundsAndHud(lines, prev.w, prev.h, cw, ch);
+  return { text: lines.join('\n'), w: cw, h: ch, lineIndex: insertIdx };
 }

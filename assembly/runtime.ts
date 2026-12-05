@@ -715,6 +715,8 @@ export class BasicVM {
   isZeroArgGfxPhysCmd(name: string): bool {
     return (
       name == "GCLS" ||
+      name == "GRES" ||
+      name == "GFXRES" ||
       name == "PDRAW" ||
       name == "PCLEAR" ||
       name == "PHYSDRAW" ||
@@ -1819,6 +1821,12 @@ export class BasicVM {
       if (name == "PHYSCOUNT" && this.curExprTok().kind != TK_LPAREN && !this.numScalars.has(name)) {
         return Value.fromNum(<f64>this.phys.getActiveCount());
       }
+      if (name == "GFXW" && this.curExprTok().kind != TK_LPAREN && !this.numScalars.has(name)) {
+        return Value.fromNum(<f64>this.gfx.width);
+      }
+      if (name == "GFXH" && this.curExprTok().kind != TK_LPAREN && !this.numScalars.has(name)) {
+        return Value.fromNum(<f64>this.gfx.height);
+      }
       if (name == "TIME$" || name == "CLK$") {
         if (this.curExprTok().kind == TK_LPAREN) {
           this.exprPos++;
@@ -2000,6 +2008,12 @@ export class BasicVM {
     }
     if (name == "PHYSCOUNT" && !this.numArrays.has("PHYSCOUNT")) {
       return Value.fromNum(<f64>this.phys.getActiveCount());
+    }
+    if (name == "GFXW" && !this.numArrays.has("GFXW")) {
+      return Value.fromNum(<f64>this.gfx.width);
+    }
+    if (name == "GFXH" && !this.numArrays.has("GFXH")) {
+      return Value.fromNum(<f64>this.gfx.height);
     }
     if (name == "PHYSHIT" && !this.numArrays.has("PHYSHIT")) {
       if (args.length >= 2) {
@@ -2889,6 +2903,14 @@ export class BasicVM {
       this.gfx.clear(col);
       return true;
     }
+    if (cmd == "GRES" || cmd == "GFXRES") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      const w = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 320;
+      const h = args.length >= 2 ? <i32>Math.trunc(args[1].num) : 200;
+      this.gfx.setResolution(w, h);
+      this.phys.syncDefaultBounds(<f64>this.gfx.width, <f64>this.gfx.height);
+      return true;
+    }
     if (cmd == "COLOR") {
       const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
       if (args.length >= 1) this.gfx.fgColor = <i32>Math.trunc(args[0].num) & 15;
@@ -3144,7 +3166,7 @@ export class BasicVM {
       const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
       const gx = args.length >= 1 ? args[0].num : 0.0;
       const gy = args.length >= 2 ? args[1].num : 420.0;
-      this.phys.reset(gx, gy);
+      this.phys.reset(gx, gy, <f64>this.gfx.width, <f64>this.gfx.height);
       return true;
     }
     if (cmd == "PHYSGRAV") {
@@ -3156,13 +3178,15 @@ export class BasicVM {
     }
     if (cmd == "PHYSBOUNDS") {
       const args = this.parseGfxArgs(toks, p, end, lineIdx, 5);
+      const gw = <f64>this.gfx.width;
+      const gh = <f64>this.gfx.height;
       if (args.length == 1 && args[0].num == 0.0) {
-        this.phys.setBounds(false, 0.0, 0.0, 320.0, 200.0, 0.7);
+        this.phys.setBounds(false, 0.0, 0.0, gw, gh, 0.7);
       } else {
         const x0 = args.length >= 1 ? args[0].num : 0.0;
         const y0 = args.length >= 2 ? args[1].num : 0.0;
-        const x1 = args.length >= 3 ? args[2].num : 320.0;
-        const y1 = args.length >= 4 ? args[3].num : 200.0;
+        const x1 = args.length >= 3 ? args[2].num : gw;
+        const y1 = args.length >= 4 ? args[3].num : gh;
         const b = args.length >= 5 ? args[4].num : 0.7;
         this.phys.setBounds(true, x0, y0, x1, y1, b);
       }
