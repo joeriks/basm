@@ -48,6 +48,14 @@ function parseNumericArgList(rawArgs) {
     .map((n) => (Number.isFinite(n) ? n : NaN));
 }
 
+export function normalizeAngleDeg(deg) {
+  const n = Number(deg);
+  if (!Number.isFinite(n)) return 0;
+  let a = Math.round(n) % 360;
+  if (a < 0) a += 360;
+  return a === 0 ? 0 : a;
+}
+
 export function parsePhysicsObjectsFromCode(text) {
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
   const objects = [];
@@ -79,6 +87,7 @@ export function parsePhysicsObjectsFromCode(text) {
       const color = args.length >= 6 && !Number.isNaN(args[5]) ? Math.trunc(args[5]) & 15 : 10;
       const bounce = args.length >= 7 && !Number.isNaN(args[6]) ? args[6] : 0.7;
       const fric = args.length >= 8 && !Number.isNaN(args[7]) ? args[7] : 0.2;
+      const angle = args.length >= 9 && !Number.isNaN(args[8]) ? normalizeAngleDeg(args[8]) : 0;
       objects.push({
         lineIndex: i,
         lineNum,
@@ -94,6 +103,7 @@ export function parsePhysicsObjectsFromCode(text) {
         color,
         bounce,
         fric,
+        angle,
         isStatic: mass <= 0,
       });
     } else {
@@ -103,6 +113,7 @@ export function parsePhysicsObjectsFromCode(text) {
       const color = args.length >= 7 && !Number.isNaN(args[6]) ? Math.trunc(args[6]) & 15 : 6;
       const bounce = args.length >= 8 && !Number.isNaN(args[7]) ? args[7] : 0.5;
       const fric = args.length >= 9 && !Number.isNaN(args[8]) ? args[8] : 0.3;
+      const angle = args.length >= 10 && !Number.isNaN(args[9]) ? normalizeAngleDeg(args[9]) : 0;
       objects.push({
         lineIndex: i,
         lineNum,
@@ -118,6 +129,7 @@ export function parsePhysicsObjectsFromCode(text) {
         color,
         bounce,
         fric,
+        angle,
         isStatic: mass <= 0,
       });
     }
@@ -145,19 +157,22 @@ export function formatPhysicsObjectLine(lineNum, obj) {
   const y = Math.round(Number(obj.y) || 0);
   const color = Math.trunc(Number(obj.color ?? (obj.kind === 'ball' ? 10 : 6))) & 15;
   const mass = Number(obj.mass ?? (obj.kind === 'ball' ? 1 : 0));
+  const ang = normalizeAngleDeg(obj.angle || 0);
 
   if (obj.kind === 'ball') {
     const r = Math.max(2, Math.round(Number(obj.r) || 8));
     const bounce = obj.bounce ?? 0.75;
     const fric = obj.fric ?? 0.2;
-    return `${lineNum} PHYSBALL ${id}, ${x}, ${y}, ${r}, ${mass}, ${color}, ${bounce}, ${fric}`;
+    const base = `${lineNum} PHYSBALL ${id}, ${x}, ${y}, ${r}, ${mass}, ${color}, ${bounce}, ${fric}`;
+    return ang !== 0 ? `${base}, ${ang}` : base;
   }
 
   const w = Math.max(4, Math.round(Number(obj.w) || 24));
   const h = Math.max(4, Math.round(Number(obj.h) || 12));
   const bounce = obj.bounce ?? (mass <= 0 ? 0.5 : 0.45);
   const fric = obj.fric ?? 0.3;
-  return `${lineNum} PHYSBOX ${id}, ${x}, ${y}, ${w}, ${h}, ${mass}, ${color}, ${bounce}, ${fric}`;
+  const base = `${lineNum} PHYSBOX ${id}, ${x}, ${y}, ${w}, ${h}, ${mass}, ${color}, ${bounce}, ${fric}`;
+  return ang !== 0 ? `${base}, ${ang}` : base;
 }
 
 export function hasPhysicsLoop(text) {
@@ -299,4 +314,104 @@ export function removePhysicsObjectFromCode(text, lineIndex) {
     return { text: '10 ' };
   }
   return { text: lines.join('\n') };
+}
+
+export const PHYSICS_PARAM_SCHEMA = {
+  ball: [
+    { key: 'id', label: 'Objekt-ID', desc: 'Unikt nummer (0–63) som identifierar objektet i fysikmotorn och koden.', min: 0, max: 63, step: 1 },
+    { key: 'x', label: 'Position X', desc: 'Vågrät mittpunkt på 320×200-skärmen (0 = vänster, 319 = höger).', min: -100, max: 420, step: 1 },
+    { key: 'y', label: 'Position Y', desc: 'Lodrät mittpunkt på skärmen (0 = topp, 199 = botten).', min: -100, max: 300, step: 1 },
+    { key: 'r', label: 'Radie', desc: 'Bollens radie i pixlar (t.ex. 4–60).', min: 2, max: 120, step: 1 },
+    { key: 'mass', label: 'Massa', desc: 'Vikt i fysikmotorn. 0 = fast/orörlig boll, >0 = påverkas av tyngdkraft och krockar.', min: 0, max: 100, step: 0.1 },
+    { key: 'color', label: 'Färg (0–15)', desc: 'Färgindex ur konsolens 16-färgspalett.', min: 0, max: 15, step: 1 },
+    { key: 'bounce', label: 'Studs (elasticitet)', desc: 'Hur mycket fart som bevaras vid krock (0.0 = ingen studs, 1.0 = full studs).', min: 0, max: 1, step: 0.05 },
+    { key: 'fric', label: 'Friktion', desc: 'Ytfriktion mot golv och andra objekt (0.0 = halt som is, 1.0 = starkt grepp).', min: 0, max: 1, step: 0.05 },
+    { key: 'angle', label: 'Vinkel (grader)', desc: 'Startvinkel i grader (0–359°). Visar rotationsriktning på bollen.', min: -360, max: 360, step: 5 },
+  ],
+  box: [
+    { key: 'id', label: 'Objekt-ID', desc: 'Unikt nummer (0–63) som identifierar objektet i fysikmotorn och koden.', min: 0, max: 63, step: 1 },
+    { key: 'x', label: 'Position X', desc: 'Vågrät mittpunkt på 320×200-skärmen (0 = vänster, 319 = höger).', min: -100, max: 420, step: 1 },
+    { key: 'y', label: 'Position Y', desc: 'Lodrät mittpunkt på skärmen (0 = topp, 199 = botten).', min: -100, max: 300, step: 1 },
+    { key: 'w', label: 'Bredd', desc: 'Lådans bredd i pixlar.', min: 4, max: 320, step: 1 },
+    { key: 'h', label: 'Höjd', desc: 'Lådans höjd i pixlar.', min: 4, max: 200, step: 1 },
+    { key: 'mass', label: 'Massa', desc: '0 = fast vägg/ramp, >0 = rörlig låda.', min: 0, max: 100, step: 0.1 },
+    { key: 'color', label: 'Färg (0–15)', desc: 'Färgindex ur konsolens 16-färgspalett.', min: 0, max: 15, step: 1 },
+    { key: 'bounce', label: 'Studs (elasticitet)', desc: 'Hur mycket fart som bevaras vid krock (0.0 = ingen studs, 1.0 = full studs).', min: 0, max: 1, step: 0.05 },
+    { key: 'fric', label: 'Friktion', desc: 'Ytfriktion mot golv och andra objekt (0.0 = halt som is, 1.0 = starkt grepp).', min: 0, max: 1, step: 0.05 },
+    { key: 'angle', label: 'Vinkel (grader)', desc: 'Lutning/rotation i grader (0–359°), t.ex. 15–30° för en ramp.', min: -360, max: 360, step: 5 },
+  ],
+};
+
+export function getPhysicsObjectClickTarget(lineText, colIdx) {
+  const s = String(lineText || '');
+  const c = Number(colIdx);
+  if (!Number.isFinite(c)) return false;
+  const m = s.match(/^\s*\d+\s+(?:REM\s+\[OFF\]\s+)?(PHYSBALL|PHYSBOX)(?:\s+(\d+))?/i);
+  if (!m) return false;
+  const cmdIdx = s.toUpperCase().indexOf(m[1].toUpperCase());
+  if (cmdIdx < 0) return false;
+  const endIdx = cmdIdx + m[1].length + (m[2] !== undefined ? 1 + m[2].length : 0);
+  return c >= cmdIdx && c <= endIdx;
+}
+
+export function updatePhysicsObjectInCode(text, lineIndex, patch = {}) {
+  const objects = parsePhysicsObjectsFromCode(text);
+  const existing = objects.find((o) => o.lineIndex === lineIndex);
+  if (!existing) {
+    return { text: String(text || ''), obj: null };
+  }
+  const nextKind =
+    patch.kind === 'ball' || patch.kind === 'box' ? patch.kind : existing.kind;
+  const nextEnabled =
+    patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled;
+  const updated = {
+    ...existing,
+    ...patch,
+    kind: nextKind,
+    enabled: nextEnabled,
+    angle: normalizeAngleDeg(patch.angle !== undefined ? patch.angle : existing.angle || 0),
+  };
+  if (nextKind === 'ball' && patch.r === undefined && existing.kind === 'box') {
+    updated.r = Math.max(4, Math.round(Math.min(existing.w, existing.h) * 0.5));
+  }
+  if (nextKind === 'box' && patch.w === undefined && existing.kind === 'ball') {
+    updated.w = Math.max(8, Math.round(existing.r * 2));
+    updated.h = Math.max(8, Math.round(existing.r * 2));
+  }
+  updated.isStatic = Number(updated.mass) <= 0;
+
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  const formatted = formatPhysicsObjectLine(existing.lineNum, updated);
+  if (!updated.enabled) {
+    lines[lineIndex] = formatted.replace(/^(\s*\d+\s+)/, '$1REM [OFF] ');
+  } else {
+    lines[lineIndex] = formatted;
+  }
+  return { text: lines.join('\n'), obj: updated };
+}
+
+export function hitTestPhysicsObjects(objects, px, py) {
+  if (!Array.isArray(objects)) return null;
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const obj = objects[i];
+    if (!obj || !obj.enabled) continue;
+    if (obj.kind === 'ball') {
+      const dist = Math.hypot(px - obj.x, py - obj.y);
+      if (dist <= Math.max(4, obj.r) + 3) {
+        return obj;
+      }
+    } else {
+      const ang = ((obj.angle || 0) * Math.PI) / 180;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const dx = px - obj.x;
+      const dy = py - obj.y;
+      const lx = dx * ca + dy * sa;
+      const ly = -dx * sa + dy * ca;
+      if (Math.abs(lx) <= obj.w * 0.5 + 3 && Math.abs(ly) <= obj.h * 0.5 + 3) {
+        return obj;
+      }
+    }
+  }
+  return null;
 }

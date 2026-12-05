@@ -29,12 +29,16 @@ import {
 } from '../public/terminal_editor.js';
 import {
   DEFAULT_PHYSICS_SCENE_STARTER,
+  PHYSICS_PARAM_SCHEMA,
   parsePhysicsObjectsFromCode,
   allocateNextPhysicsId,
   insertPhysicsObjectIntoCode,
+  updatePhysicsObjectInCode,
   togglePhysicsObjectInCode,
   setAllPhysicsObjectsEnabled,
   removePhysicsObjectFromCode,
+  hitTestPhysicsObjects,
+  getPhysicsObjectClickTarget,
 } from '../public/scene_sync.js';
 
 test('Arithmetic, precedence, scientific notation, and relational operators', async () => {
@@ -1545,4 +1549,78 @@ test('scene_sync parses, separates, inserts, edits, toggles ON/OFF, and removes 
   assert.match(fromEmpty.text, /PHYSINIT/);
   assert.match(fromEmpty.text, /PHYSSTEP/);
   assert.equal(parsePhysicsObjectsFromCode(fromEmpty.text).length, 1);
+
+  // Update object position/rotation/size/color, hit-testing rotated OBB, and click targets
+  const rotRes = updatePhysicsObjectInCode(on.text, afterIns[2].lineIndex, {
+    x: 200,
+    y: 110,
+    w: 60,
+    h: 12,
+    angle: 45,
+    color: 8,
+    mass: 0,
+  });
+  assert.equal(rotRes.obj.angle, 45);
+  assert.equal(rotRes.obj.isStatic, true);
+  assert.match(rotRes.text, /120 PHYSBOX 2, 200, 110, 60, 12, 0, 8, 0\.45, 0\.3, 45/);
+  const parsedRot = parsePhysicsObjectsFromCode(rotRes.text);
+  assert.equal(parsedRot[2].angle, 45);
+  // Point along 45-deg rotated major axis (+18, +18 from center 200,110 -> rotated local x ~25.4 <= 30, y ~0 <= 6)
+  const hitRot = hitTestPhysicsObjects(parsedRot, 218, 128);
+  assert.ok(hitRot && hitRot.id === 2);
+  // Point perpendicular to 45-deg rotated major axis (+18, -18 from center -> outside thin h=12 box)
+  const missRot = hitTestPhysicsObjects(parsedRot, 218, 92);
+  assert.equal(missRot, null);
+
+  // Switching kind + enabled state via updatePhysicsObjectInCode
+  const switched = updatePhysicsObjectInCode(rotRes.text, afterIns[2].lineIndex, {
+    kind: 'ball',
+    r: 14,
+    enabled: false,
+  });
+  assert.match(switched.text, /120 REM \[OFF\] PHYSBALL 2,/);
+
+  // Click target matching in code editor
+  assert.equal(getPhysicsObjectClickTarget('120 PHYSBALL 7, 160, 80, 10', 4), true); // 'PHYSBALL'
+  assert.equal(getPhysicsObjectClickTarget('120 PHYSBALL 7, 160, 80, 10', 13), true); // '7'
+  assert.equal(getPhysicsObjectClickTarget('120 PHYSBALL 7, 160, 80, 10', 18), false); // later coordinate
+  assert.equal(getPhysicsObjectClickTarget('120 REM [OFF] PHYSBOX 2, 10, 10, 20, 20', 15), true);
+  assert.equal(getPhysicsObjectClickTarget('10 PRINT "PHYSBALL 7"', 11), false);
+
+  // Parameter schema includes Swedish labels and descriptions for every field
+  assert.ok(PHYSICS_PARAM_SCHEMA.ball.length >= 9);
+  assert.ok(PHYSICS_PARAM_SCHEMA.box.length >= 10);
+  for (const field of [...PHYSICS_PARAM_SCHEMA.ball, ...PHYSICS_PARAM_SCHEMA.box]) {
+    assert.ok(field.label.length > 0 && field.desc.length > 5);
+  }
+});
+
+test('WASM 2D physics rotation: tilted OBB ramp deflects ball, OBB-OBB SAT, rotated raycast, and PHYSANG', async () => {
+  const vm = await WasmBasicHarness.create();
+  const program = [
+    '10 GCLS 0',
+    '20 PHYSINIT 0, 500',
+    '30 PHYSBOX 0, 160, 130, 140, 12, 0, 4, 0.7, 0.1, 25',
+    '40 PHYSBALL 1, 160, 40, 8, 1, 10, 0.8, 0.05',
+    '50 PHYSBOX 2, 160, 80, 24, 16, 1, 12, 0.5, 0.2',
+    '60 PHYSROT 2, 35',
+    '70 FOR F=1 TO 40',
+    '80   PHYSSTEP 0.033, 4',
+    '90   IF PHYSHIT(0, 2) THEN B=1',
+    '100 NEXT F',
+    '110 R=PHYSRAY(160, 10, 160, 190)',
+    '120 PHYSDRAW 7',
+    '130 PRINT INT(PHYSX(1));B;R>=0;INT(PHYSANG(0)+0.5);INT(PHYSANG(2)+0.5)',
+    '140 END',
+  ].join('\n');
+
+  const res = vm.runProgram(program);
+  assert.equal(res.status, STATUS.HALTED);
+  const nums = res.output.trim().split(/\s+/).map(Number);
+  assert.ok(nums[0] > 165, `Expected ball on +25 deg tilted ramp to roll/bounce right (>165), got ${nums[0]}`);
+  assert.equal(nums[1], 1, 'Rotated OBB #2 should collide with rotated OBB ramp #0');
+  assert.equal(nums[2], -1, 'Vertical ray should hit rotated OBB');
+  assert.equal(nums[3], 25);
+  assert.equal(nums[4], 35);
+  assert.deepEqual(vm.getGfxPixelRgba(160, 130), [0xab, 0x52, 0x36, 255]); // rotated brown ramp drawn
 });

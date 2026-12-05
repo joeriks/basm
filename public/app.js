@@ -20,12 +20,18 @@ import {
 } from './terminal_editor.js';
 import {
   DEFAULT_PHYSICS_SCENE_STARTER,
+  PHYSICS_PARAM_SCHEMA,
+  normalizeAngleDeg,
   parsePhysicsObjectsFromCode,
   allocateNextPhysicsId,
+  formatPhysicsObjectLine,
   insertPhysicsObjectIntoCode,
+  updatePhysicsObjectInCode,
   togglePhysicsObjectInCode,
   setAllPhysicsObjectsEnabled,
   removePhysicsObjectFromCode,
+  hitTestPhysicsObjects,
+  getPhysicsObjectClickTarget,
 } from './scene_sync.js';
 
 const STATUS = {
@@ -221,9 +227,39 @@ class BasicTerminalApp {
     this.gfxOverlayCanvas = document.getElementById('gfxOverlayCanvas');
     this.consolePaletteEl = document.getElementById('consolePalette');
     this.consoleObjectsEl = document.getElementById('consoleObjects');
+    this.consoleInspectorEl = document.getElementById('consoleInspector');
+    this.inspTitleEl = document.getElementById('inspTitle');
+    this.btnInspRotLeft = document.getElementById('btnInspRotLeft');
+    this.btnInspRotRight = document.getElementById('btnInspRotRight');
+    this.btnInspRotReset = document.getElementById('btnInspRotReset');
+    this.inspAngleInput = document.getElementById('inspAngle');
+    this.inspXInput = document.getElementById('inspX');
+    this.inspYInput = document.getElementById('inspY');
+    this.inspSizeALabel = document.getElementById('inspSizeALabel');
+    this.inspSizeAInput = document.getElementById('inspSizeA');
+    this.inspSizeBWrap = document.getElementById('inspSizeBWrap');
+    this.inspSizeBInput = document.getElementById('inspSizeB');
+    this.btnInspStatic = document.getElementById('btnInspStatic');
+    this.btnInspToggle = document.getElementById('btnInspToggle');
+    this.btnInspModal = document.getElementById('btnInspModal');
+    this.btnInspDelete = document.getElementById('btnInspDelete');
+    this.objEditorModalEl = document.getElementById('objEditorModal');
+    this.objModalTitleEl = document.getElementById('objModalTitle');
+    this.objModalSubEl = document.getElementById('objModalSub');
+    this.btnObjModalClose = document.getElementById('btnObjModalClose');
+    this.btnObjModalBall = document.getElementById('btnObjModalBall');
+    this.btnObjModalBox = document.getElementById('btnObjModalBox');
+    this.objModalEnabledInput = document.getElementById('objModalEnabled');
+    this.objModalFieldsEl = document.getElementById('objModalFields');
+    this.objModalCodePreviewEl = document.getElementById('objModalCodePreview');
+    this.btnObjModalSave = document.getElementById('btnObjModalSave');
+    this.btnObjModalDelete = document.getElementById('btnObjModalDelete');
+    this.btnObjModalCancel = document.getElementById('btnObjModalCancel');
+    this._objModalState = null;
     this.btnObjAllOn = document.getElementById('btnObjAllOn');
     this.btnObjAllOff = document.getElementById('btnObjAllOff');
     this.btnDrawPlay = document.getElementById('btnDrawPlay');
+    this.btnDrawSelect = document.getElementById('btnDrawSelect');
     this.btnDrawBall = document.getElementById('btnDrawBall');
     this.btnDrawBox = document.getElementById('btnDrawBox');
     this.btnDrawWall = document.getElementById('btnDrawWall');
@@ -234,7 +270,9 @@ class BasicTerminalApp {
     this.gfxImageData = null;
     this.consoleDrawTool = 'play';
     this.consoleDrawColor = 10;
+    this.selectedObjLineIndex = -1;
     this._drawDrag = null;
+    this._editGizmoDrag = null;
     this.initConsolePalette();
     this.setConsoleDrawTool('play');
   }
@@ -248,7 +286,7 @@ class BasicTerminalApp {
       chip.type = 'button';
       chip.className = 'console-swatch' + (i === this.consoleDrawColor ? ' active' : '');
       chip.dataset.colorIdx = String(i);
-      chip.title = `Färg ${i} (${GFX_PALETTE_HEX[i]}) — välj ritfärg / infoga i kod`;
+      chip.title = `Färg ${i} (${GFX_PALETTE_HEX[i]}) — välj färg / byt färg på markerat objekt`;
       const dot = document.createElement('span');
       dot.className = 'console-swatch-dot';
       dot.style.background = GFX_PALETTE_HEX[i];
@@ -258,6 +296,11 @@ class BasicTerminalApp {
       chip.appendChild(lbl);
       chip.addEventListener('click', () => {
         this.setConsoleDrawColor(i);
+        const sel = this.getSelectedPhysicsObject();
+        if (sel && this.consoleDrawTool === 'select') {
+          this.applySelectedObjectPatch({ color: i }, `Färg #${sel.id} → ${i}`);
+          return;
+        }
         if (this.consoleDrawTool === 'play' && this.workspaceMode === 'console' && this.termEditor) {
           this.termEditor.insertText(String(i));
           this.editConfirmDiscard = false;
@@ -280,17 +323,363 @@ class BasicTerminalApp {
   }
 
   setConsoleDrawTool(tool) {
-    const valid = tool === 'ball' || tool === 'box' || tool === 'wall' ? tool : 'play';
+    const valid =
+      tool === 'select' || tool === 'ball' || tool === 'box' || tool === 'wall' ? tool : 'play';
     this.consoleDrawTool = valid;
     this._drawDrag = null;
-    this.clearOverlayCanvas();
+    this._editGizmoDrag = null;
     if (this.consoleScreenWrap) {
-      this.consoleScreenWrap.classList.toggle('draw-mode', valid !== 'play');
+      this.consoleScreenWrap.classList.toggle(
+        'draw-mode',
+        valid === 'ball' || valid === 'box' || valid === 'wall'
+      );
+      this.consoleScreenWrap.classList.toggle('select-mode', valid === 'select');
     }
     if (this.btnDrawPlay) this.btnDrawPlay.classList.toggle('active', valid === 'play');
+    if (this.btnDrawSelect) this.btnDrawSelect.classList.toggle('active', valid === 'select');
     if (this.btnDrawBall) this.btnDrawBall.classList.toggle('active', valid === 'ball');
     if (this.btnDrawBox) this.btnDrawBox.classList.toggle('active', valid === 'box');
     if (this.btnDrawWall) this.btnDrawWall.classList.toggle('active', valid === 'wall');
+
+    if (valid === 'select') {
+      const sel = this.getSelectedPhysicsObject();
+      this.drawSelectionGizmo(sel);
+    } else {
+      this.clearOverlayCanvas();
+    }
+  }
+
+  getSelectedPhysicsObject() {
+    if (!this.termEditor || this.selectedObjLineIndex < 0) return null;
+    const objects = parsePhysicsObjectsFromCode(this.termEditor.getText());
+    const found = objects.find((o) => o.lineIndex === this.selectedObjLineIndex) || null;
+    if (!found) {
+      this.selectedObjLineIndex = -1;
+    }
+    return found;
+  }
+
+  updateInspectorUI(obj) {
+    if (!this.consoleInspectorEl) return;
+    if (!obj) {
+      this.consoleInspectorEl.classList.add('hidden');
+      return;
+    }
+    this.consoleInspectorEl.classList.remove('hidden');
+    const kindIcon = obj.kind === 'ball' ? '●' : (obj.isStatic ? '▬' : '■');
+    if (this.inspTitleEl) {
+      this.inspTitleEl.textContent = `${kindIcon} #${obj.id}`;
+    }
+    if (this.inspAngleInput) this.inspAngleInput.value = String(normalizeAngleDeg(obj.angle || 0));
+    if (this.inspXInput) this.inspXInput.value = String(Math.round(obj.x));
+    if (this.inspYInput) this.inspYInput.value = String(Math.round(obj.y));
+    if (obj.kind === 'ball') {
+      if (this.inspSizeALabel) this.inspSizeALabel.textContent = 'R';
+      if (this.inspSizeAInput) this.inspSizeAInput.value = String(Math.round(obj.r));
+      if (this.inspSizeBWrap) this.inspSizeBWrap.classList.add('hidden');
+    } else {
+      if (this.inspSizeALabel) this.inspSizeALabel.textContent = 'B';
+      if (this.inspSizeAInput) this.inspSizeAInput.value = String(Math.round(obj.w));
+      if (this.inspSizeBWrap) this.inspSizeBWrap.classList.remove('hidden');
+      if (this.inspSizeBInput) this.inspSizeBInput.value = String(Math.round(obj.h));
+    }
+    if (this.btnInspStatic) {
+      this.btnInspStatic.textContent = obj.isStatic ? 'Fast (vägg)' : 'Rörlig';
+      this.btnInspStatic.classList.toggle('active', obj.isStatic);
+    }
+    if (this.btnInspToggle) {
+      this.btnInspToggle.textContent = obj.enabled ? 'På' : 'Av';
+      this.btnInspToggle.classList.toggle('active', obj.enabled);
+    }
+  }
+
+  selectPhysicsObject(lineIndex, { focusEditor = false } = {}) {
+    this.selectedObjLineIndex = Number.isInteger(lineIndex) ? lineIndex : -1;
+    const obj = this.getSelectedPhysicsObject();
+    if (obj) {
+      this.setConsoleDrawColor(obj.color);
+      this.termEditor.setCursor(obj.lineIndex, 0);
+      this.renderEditMode();
+      if (focusEditor && this.terminalEditorEl) {
+        this.terminalEditorEl.focus();
+      }
+    } else {
+      this.updateInspectorUI(null);
+      this.renderConsoleObjects();
+    }
+    if (this.consoleDrawTool === 'select') {
+      this.drawSelectionGizmo(obj);
+    }
+  }
+
+  applySelectedObjectPatch(patch, flashMsg = '') {
+    const sel = this.getSelectedPhysicsObject();
+    if (!sel) return;
+    const res = updatePhysicsObjectInCode(this.termEditor.getText(), sel.lineIndex, patch);
+    if (!res.obj) return;
+    this.selectedObjLineIndex = sel.lineIndex;
+    this.applyCodeEditAndSync(res.text, {
+      cursorRow: sel.lineIndex,
+      cursorCol: 0,
+      runScene: true,
+      flashMsg: flashMsg || `Uppdaterade objekt #${sel.id}`,
+    });
+  }
+
+  deleteSelectedObject() {
+    const sel = this.getSelectedPhysicsObject();
+    if (!sel) return;
+    const res = removePhysicsObjectFromCode(this.termEditor.getText(), sel.lineIndex);
+    this.selectedObjLineIndex = -1;
+    this.clearOverlayCanvas();
+    this.applyCodeEditAndSync(res.text, {
+      cursorRow: Math.max(0, sel.lineIndex - 1),
+      cursorCol: 0,
+      runScene: true,
+      flashMsg: `🗑 Tog bort objekt #${sel.id}`,
+    });
+  }
+
+  getObjectHandles(obj) {
+    const angRad = ((obj.angle || 0) * Math.PI) / 180;
+    const ca = Math.cos(angRad);
+    const sa = Math.sin(angRad);
+    const rotDist = (obj.kind === 'ball' ? obj.r : obj.h * 0.5) + 16;
+    const rotX = obj.x + sa * rotDist;
+    const rotY = obj.y - ca * rotDist;
+
+    let resX = obj.x + obj.r;
+    let resY = obj.y;
+    if (obj.kind !== 'ball') {
+      const hw = obj.w * 0.5;
+      const hh = obj.h * 0.5;
+      resX = obj.x + hw * ca - hh * sa;
+      resY = obj.y + hw * sa + hh * ca;
+    }
+    return {
+      rot: { x: rotX, y: rotY },
+      resize: { x: resX, y: resY },
+    };
+  }
+
+  drawSelectionGizmo(obj) {
+    this.clearOverlayCanvas();
+    if (!obj || !this.gfxOverlayCtx) return;
+    const ctx = this.gfxOverlayCtx;
+    const angRad = ((obj.angle || 0) * Math.PI) / 180;
+    const handles = this.getObjectHandles(obj);
+    ctx.save();
+    ctx.strokeStyle = '#fff1e8';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 2]);
+    if (obj.kind === 'ball') {
+      ctx.beginPath();
+      ctx.arc(obj.x, obj.y, obj.r + 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.save();
+      ctx.translate(obj.x, obj.y);
+      ctx.rotate(angRad);
+      ctx.strokeRect(-obj.w * 0.5 - 1, -obj.h * 0.5 - 1, obj.w + 2, obj.h + 2);
+      ctx.restore();
+    }
+
+    // Rotation stem & knob
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#29adff';
+    ctx.beginPath();
+    ctx.moveTo(obj.x, obj.y);
+    ctx.lineTo(handles.rot.x, handles.rot.y);
+    ctx.stroke();
+    ctx.fillStyle = '#29adff';
+    ctx.beginPath();
+    ctx.arc(handles.rot.x, handles.rot.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0a0c12';
+    ctx.stroke();
+
+    // Resize handle square
+    ctx.fillStyle = '#ffec27';
+    ctx.fillRect(Math.round(handles.resize.x) - 3, Math.round(handles.resize.y) - 3, 6, 6);
+    ctx.strokeStyle = '#0a0c12';
+    ctx.strokeRect(Math.round(handles.resize.x) - 3, Math.round(handles.resize.y) - 3, 6, 6);
+
+    // Compact badge
+    const label = `#${obj.id} ${Math.round(obj.x)},${Math.round(obj.y)} ${normalizeAngleDeg(obj.angle || 0)}°`;
+    ctx.font = 'bold 9px monospace';
+    const tw = ctx.measureText(label).width + 6;
+    const bx = Math.max(2, Math.min(318 - tw, Math.round(obj.x - tw / 2)));
+    const by = Math.max(15, Math.round(obj.y - (obj.kind === 'ball' ? obj.r : obj.h * 0.5) - 18));
+    ctx.fillStyle = 'rgba(10, 12, 18, 0.85)';
+    ctx.fillRect(bx, by, tw, 11);
+    ctx.fillStyle = '#fff1e8';
+    ctx.fillText(label, bx + 3, by + 8.5);
+    ctx.restore();
+  }
+
+  openObjectEditorModal(lineIndex) {
+    if (!this.objEditorModalEl || !this.termEditor) return;
+    const objects = parsePhysicsObjectsFromCode(this.termEditor.getText());
+    const obj = objects.find((o) => o.lineIndex === lineIndex);
+    if (!obj) return;
+
+    this.selectedObjLineIndex = lineIndex;
+    this._objModalState = {
+      lineIndex: obj.lineIndex,
+      lineNum: obj.lineNum,
+      draft: { ...obj },
+    };
+    this.renderObjectEditorModalFields();
+    this.objEditorModalEl.classList.remove('hidden');
+  }
+
+  closeObjectEditorModal() {
+    if (!this.objEditorModalEl) return;
+    this.objEditorModalEl.classList.add('hidden');
+    this._objModalState = null;
+  }
+
+  updateObjectModalPreview() {
+    if (!this._objModalState || !this.objModalCodePreviewEl) return;
+    const { lineNum, draft } = this._objModalState;
+    const line = formatPhysicsObjectLine(lineNum, draft);
+    const full = draft.enabled ? line : line.replace(/^(\s*\d+\s+)/, '$1REM [OFF] ');
+    this.objModalCodePreviewEl.textContent = full;
+  }
+
+  renderObjectEditorModalFields() {
+    const state = this._objModalState;
+    if (!state || !this.objModalFieldsEl) return;
+    const { lineNum, draft } = state;
+    const cmdName = draft.kind === 'ball' ? 'PHYSBALL' : 'PHYSBOX';
+
+    if (this.objModalTitleEl) {
+      this.objModalTitleEl.textContent = `Redigera ${cmdName} ${draft.id} (rad ${lineNum})`;
+    }
+    if (this.btnObjModalBall) this.btnObjModalBall.classList.toggle('active', draft.kind === 'ball');
+    if (this.btnObjModalBox) this.btnObjModalBox.classList.toggle('active', draft.kind === 'box');
+    if (this.objModalEnabledInput) this.objModalEnabledInput.checked = Boolean(draft.enabled);
+
+    this.objModalFieldsEl.innerHTML = '';
+    const schema = PHYSICS_PARAM_SCHEMA[draft.kind] || PHYSICS_PARAM_SCHEMA.ball;
+    const frag = document.createDocumentFragment();
+
+    for (const field of schema) {
+      const row = document.createElement('div');
+      row.className = 'obj-modal-row';
+
+      const meta = document.createElement('div');
+      meta.className = 'obj-modal-meta';
+      const lbl = document.createElement('label');
+      lbl.textContent = field.label;
+      const small = document.createElement('small');
+      small.textContent = field.desc;
+      meta.appendChild(lbl);
+      meta.appendChild(small);
+
+      const ctrl = document.createElement('div');
+      ctrl.className = 'obj-modal-ctrl';
+
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = String(field.min);
+      input.max = String(field.max);
+      input.step = String(field.step);
+      input.value = String(draft[field.key] ?? 0);
+      lbl.htmlFor = `objModalField_${field.key}`;
+      input.id = `objModalField_${field.key}`;
+
+      input.addEventListener('input', () => {
+        const val = Number(input.value);
+        if (!Number.isFinite(val)) return;
+        draft[field.key] = field.key === 'angle' ? normalizeAngleDeg(val) : val;
+        if (field.key === 'id' && this.objModalTitleEl) {
+          this.objModalTitleEl.textContent = `Redigera ${cmdName} ${Math.trunc(val)} (rad ${lineNum})`;
+        }
+        this.updateObjectModalPreview();
+      });
+      ctrl.appendChild(input);
+
+      if (field.key === 'mass') {
+        const toggleMassBtn = document.createElement('button');
+        toggleMassBtn.type = 'button';
+        toggleMassBtn.className = 'btn btn-mini';
+        const syncMassBtn = () => {
+          toggleMassBtn.textContent = Number(draft.mass) <= 0 ? 'Fast (0)' : 'Rörlig (1)';
+        };
+        syncMassBtn();
+        toggleMassBtn.addEventListener('click', () => {
+          draft.mass = Number(draft.mass) <= 0 ? 1 : 0;
+          input.value = String(draft.mass);
+          syncMassBtn();
+          this.updateObjectModalPreview();
+        });
+        ctrl.appendChild(toggleMassBtn);
+      } else if (field.key === 'angle') {
+        for (const [txt, delta, isAbs] of [
+          ['↺ -15°', -15, false],
+          ['↻ +15°', 15, false],
+          ['0°', 0, true],
+        ]) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-mini';
+          btn.textContent = txt;
+          btn.addEventListener('click', () => {
+            draft.angle = normalizeAngleDeg(isAbs ? 0 : (draft.angle || 0) + delta);
+            input.value = String(draft.angle);
+            this.updateObjectModalPreview();
+          });
+          ctrl.appendChild(btn);
+        }
+      } else if (field.key === 'color') {
+        const pal = document.createElement('div');
+        pal.className = 'obj-modal-palette';
+        for (let ci = 0; ci < GFX_PALETTE_HEX.length; ci++) {
+          const sw = document.createElement('button');
+          sw.type = 'button';
+          sw.className =
+            'obj-modal-swatch' + ((Math.trunc(draft.color) & 15) === ci ? ' active' : '');
+          sw.style.background = GFX_PALETTE_HEX[ci];
+          sw.title = `Färg ${ci}`;
+          sw.addEventListener('click', () => {
+            draft.color = ci;
+            input.value = String(ci);
+            for (const el of pal.querySelectorAll('.obj-modal-swatch')) {
+              el.classList.remove('active');
+            }
+            sw.classList.add('active');
+            this.updateObjectModalPreview();
+          });
+          pal.appendChild(sw);
+        }
+        ctrl.appendChild(pal);
+      }
+
+      row.appendChild(meta);
+      row.appendChild(ctrl);
+      frag.appendChild(row);
+    }
+
+    this.objModalFieldsEl.appendChild(frag);
+    this.updateObjectModalPreview();
+  }
+
+  saveObjectEditorModal() {
+    const state = this._objModalState;
+    if (!state) return;
+    const patch = { ...state.draft };
+    const lineIndex = state.lineIndex;
+    const res = updatePhysicsObjectInCode(this.termEditor.getText(), lineIndex, patch);
+    this.closeObjectEditorModal();
+    if (!res.obj) return;
+    this.selectedObjLineIndex = lineIndex;
+    this.applyCodeEditAndSync(res.text, {
+      cursorRow: lineIndex,
+      cursorCol: 0,
+      runScene: true,
+      flashMsg: `⚙ Sparade ${res.obj.kind === 'ball' ? 'PHYSBALL' : 'PHYSBOX'} ${res.obj.id}`,
+    });
   }
 
   clearOverlayCanvas() {
@@ -357,6 +746,13 @@ class BasicTerminalApp {
     if (!this.consoleObjectsEl || !this.termEditor) return;
     const objects = parsePhysicsObjectsFromCode(this.termEditor.getText());
     this.consoleObjectsEl.innerHTML = '';
+    const selectedObj = objects.find((o) => o.lineIndex === this.selectedObjLineIndex) || null;
+    if (!selectedObj) this.selectedObjLineIndex = -1;
+    this.updateInspectorUI(selectedObj);
+    if (this.consoleDrawTool === 'select' && !this._editGizmoDrag) {
+      this.drawSelectionGizmo(selectedObj);
+    }
+
     if (objects.length === 0) {
       const empty = document.createElement('span');
       empty.className = 'console-objects-empty';
@@ -367,25 +763,30 @@ class BasicTerminalApp {
 
     const frag = document.createDocumentFragment();
     for (const obj of objects) {
+      const isSelected = obj.lineIndex === this.selectedObjLineIndex;
       const chip = document.createElement('div');
-      chip.className = 'console-obj-chip' + (obj.enabled ? '' : ' is-off');
+      chip.className =
+        'console-obj-chip' + (obj.enabled ? '' : ' is-off') + (isSelected ? ' selected' : '');
 
       const labelBtn = document.createElement('button');
       labelBtn.type = 'button';
       labelBtn.className = 'console-obj-label';
-      labelBtn.title = `Rad ${obj.lineNum}: klicka för att redigera objekt #${obj.id} i koden`;
+      labelBtn.title = `Rad ${obj.lineNum}: markera objekt #${obj.id} för redigering/rotation`;
       const dot = document.createElement('span');
       dot.className = 'console-swatch-dot';
       dot.style.background = GFX_PALETTE_HEX[obj.color & 15] || '#fff';
       const txt = document.createElement('span');
       const kindIcon = obj.kind === 'ball' ? '●' : (obj.isStatic ? '▬' : '■');
-      txt.textContent = `${kindIcon} #${obj.id} (r.${obj.lineNum})`;
+      const angTxt = obj.angle ? ` ${obj.angle}°` : '';
+      txt.textContent = `${kindIcon} #${obj.id}${angTxt} (r.${obj.lineNum})`;
       labelBtn.appendChild(dot);
       labelBtn.appendChild(txt);
       labelBtn.addEventListener('click', () => {
-        this.termEditor.setCursor(obj.lineIndex, 0);
-        this.renderEditMode();
-        if (this.terminalEditorEl) this.terminalEditorEl.focus();
+        this.selectedObjLineIndex = obj.lineIndex;
+        if (this.consoleDrawTool === 'play') {
+          this.setConsoleDrawTool('select');
+        }
+        this.selectPhysicsObject(obj.lineIndex, { focusEditor: false });
       });
 
       const toggleBtn = document.createElement('button');
@@ -401,6 +802,15 @@ class BasicTerminalApp {
           runScene: true,
           flashMsg: `${res.enabled ? '💡 Tände' : '○ Släckte'} objekt #${obj.id}`,
         });
+      });
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'console-obj-toggle';
+      editBtn.textContent = '⚙';
+      editBtn.title = `Öppna parameterfönster för objekt #${obj.id}`;
+      editBtn.addEventListener('click', () => {
+        this.openObjectEditorModal(obj.lineIndex);
       });
 
       const delBtn = document.createElement('button');
@@ -420,6 +830,7 @@ class BasicTerminalApp {
 
       chip.appendChild(labelBtn);
       chip.appendChild(toggleBtn);
+      chip.appendChild(editBtn);
       chip.appendChild(delBtn);
       frag.appendChild(chip);
     }
@@ -2249,6 +2660,11 @@ class BasicTerminalApp {
         }
       }
       if (e.key === 'Escape') {
+        if (this.objEditorModalEl && !this.objEditorModalEl.classList.contains('hidden')) {
+          e.preventDefault();
+          this.closeObjectEditorModal();
+          return;
+        }
         const inEditor = this.isEditorFocused();
         if (
           this.workspaceMode === 'edit' ||
@@ -2363,12 +2779,19 @@ class BasicTerminalApp {
       };
 
       let editorSelecting = false;
+      let editorClickStart = null;
       this.termEditorViewport.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         const pos = editorPosFromEvent(e);
         if (pos) {
           this.termEditor.setCursor(pos.rowIdx, pos.colIdx, e.shiftKey);
           editorSelecting = true;
+          editorClickStart = {
+            rowIdx: pos.rowIdx,
+            colIdx: pos.colIdx,
+            shiftKey: e.shiftKey,
+            detail: e.detail,
+          };
           this.editConfirmDiscard = false;
           this.editFlashMsg = '';
           this.editFlashWarn = false;
@@ -2386,7 +2809,22 @@ class BasicTerminalApp {
         this.renderEditMode();
       });
       window.addEventListener('mouseup', () => {
+        const wasSelecting = editorSelecting;
+        const clickStart = editorClickStart;
         editorSelecting = false;
+        editorClickStart = null;
+        if (
+          wasSelecting &&
+          clickStart &&
+          !clickStart.shiftKey &&
+          clickStart.detail === 1 &&
+          !this.termEditor.hasSelection()
+        ) {
+          const lineText = this.termEditor.lines[clickStart.rowIdx] || '';
+          if (getPhysicsObjectClickTarget(lineText, clickStart.colIdx)) {
+            this.openObjectEditorModal(clickStart.rowIdx);
+          }
+        }
       });
       this.termEditorViewport.addEventListener('dblclick', (e) => {
         const lineEl = e.target && e.target.closest ? e.target.closest('.term-editor-line') : null;
@@ -2399,18 +2837,30 @@ class BasicTerminalApp {
       });
     }
 
-    // 320x200 graphics console keyboard, interactive 2D drawing & focus handlers
+    // 320x200 graphics console keyboard, interactive 2D drawing/editing & focus handlers
     if (this.consoleStageEl) {
       this.consoleStageEl.addEventListener('mousedown', (e) => {
-        if (e.target !== this.gfxCanvas) {
+        const tag = e.target && e.target.tagName;
+        if (e.target !== this.gfxCanvas && tag !== 'INPUT') {
           this.consoleStageEl.focus();
         }
       });
       this.consoleStageEl.addEventListener('keydown', (e) => {
         this.bell.unlock();
+        const activeTag = document.activeElement && document.activeElement.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
         if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'c') {
           e.preventDefault();
           this.handleBreak();
+          return;
+        }
+        if (
+          this.consoleDrawTool === 'select' &&
+          this.selectedObjLineIndex >= 0 &&
+          (e.key === 'Delete' || e.key === 'Backspace')
+        ) {
+          e.preventDefault();
+          this.deleteSelectedObject();
           return;
         }
         this.pushInteractiveKey(e);
@@ -2423,6 +2873,49 @@ class BasicTerminalApp {
         if (this.consoleDrawTool === 'play' || e.button !== 0) return;
         e.preventDefault();
         const pt = this.canvasPointFromMouseEvent(e);
+
+        if (this.consoleDrawTool === 'select') {
+          const curSel = this.getSelectedPhysicsObject();
+          if (curSel) {
+            const handles = this.getObjectHandles(curSel);
+            if (Math.hypot(pt.x - handles.rot.x, pt.y - handles.rot.y) <= 9) {
+              this._editGizmoDrag = {
+                mode: 'rotate',
+                lineIndex: curSel.lineIndex,
+                draft: { ...curSel },
+              };
+              this.drawSelectionGizmo(this._editGizmoDrag.draft);
+              return;
+            }
+            if (Math.hypot(pt.x - handles.resize.x, pt.y - handles.resize.y) <= 9) {
+              this._editGizmoDrag = {
+                mode: 'resize',
+                lineIndex: curSel.lineIndex,
+                draft: { ...curSel },
+              };
+              this.drawSelectionGizmo(this._editGizmoDrag.draft);
+              return;
+            }
+          }
+
+          const objects = parsePhysicsObjectsFromCode(this.termEditor.getText());
+          const hit = hitTestPhysicsObjects(objects, pt.x, pt.y);
+          if (hit) {
+            this.selectedObjLineIndex = hit.lineIndex;
+            this.selectPhysicsObject(hit.lineIndex, { focusEditor: false });
+            this._editGizmoDrag = {
+              mode: 'move',
+              lineIndex: hit.lineIndex,
+              offsetX: pt.x - hit.x,
+              offsetY: pt.y - hit.y,
+              draft: { ...hit },
+            };
+          } else {
+            this.selectPhysicsObject(-1, { focusEditor: false });
+          }
+          return;
+        }
+
         this._drawDrag = {
           tool: this.consoleDrawTool,
           x0: pt.x,
@@ -2433,6 +2926,38 @@ class BasicTerminalApp {
         this.drawOverlayPreview(this._drawDrag);
       });
       window.addEventListener('mousemove', (e) => {
+        if (this._editGizmoDrag) {
+          const pt = this.canvasPointFromMouseEvent(e);
+          const drag = this._editGizmoDrag;
+          const d = drag.draft;
+          if (drag.mode === 'move') {
+            d.x = Math.max(0, Math.min(319, Math.round(pt.x - drag.offsetX)));
+            d.y = Math.max(0, Math.min(199, Math.round(pt.y - drag.offsetY)));
+          } else if (drag.mode === 'rotate') {
+            let deg = Math.round((Math.atan2(pt.y - d.y, pt.x - d.x) * 180) / Math.PI + 90);
+            if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+            d.angle = normalizeAngleDeg(deg);
+          } else if (drag.mode === 'resize') {
+            if (d.kind === 'ball') {
+              d.r = Math.max(4, Math.min(80, Math.round(Math.hypot(pt.x - d.x, pt.y - d.y))));
+              d.w = d.r * 2;
+              d.h = d.r * 2;
+            } else {
+              const ang = ((d.angle || 0) * Math.PI) / 180;
+              const ca = Math.cos(ang);
+              const sa = Math.sin(ang);
+              const dx = pt.x - d.x;
+              const dy = pt.y - d.y;
+              const lx = dx * ca + dy * sa;
+              const ly = -dx * sa + dy * ca;
+              d.w = Math.max(8, Math.min(300, Math.round(Math.abs(lx) * 2)));
+              d.h = Math.max(6, Math.min(180, Math.round(Math.abs(ly) * 2)));
+            }
+          }
+          this.drawSelectionGizmo(d);
+          this.updateInspectorUI(d);
+          return;
+        }
         if (!this._drawDrag) return;
         const pt = this.canvasPointFromMouseEvent(e);
         this._drawDrag.x1 = pt.x;
@@ -2440,6 +2965,32 @@ class BasicTerminalApp {
         this.drawOverlayPreview(this._drawDrag);
       });
       window.addEventListener('mouseup', () => {
+        if (this._editGizmoDrag) {
+          const drag = this._editGizmoDrag;
+          this._editGizmoDrag = null;
+          const d = drag.draft;
+          this.selectedObjLineIndex = drag.lineIndex;
+          const patch =
+            d.kind === 'ball'
+              ? { x: d.x, y: d.y, r: d.r, angle: d.angle }
+              : { x: d.x, y: d.y, w: d.w, h: d.h, angle: d.angle };
+          const res = updatePhysicsObjectInCode(this.termEditor.getText(), drag.lineIndex, patch);
+          if (res.obj) {
+            const label =
+              drag.mode === 'rotate'
+                ? `↻ Roterade #${res.obj.id} till ${res.obj.angle}°`
+                : drag.mode === 'resize'
+                ? `↔ Ändrade storlek på #${res.obj.id}`
+                : `✥ Flyttade #${res.obj.id} till ${res.obj.x},${res.obj.y}`;
+            this.applyCodeEditAndSync(res.text, {
+              cursorRow: drag.lineIndex,
+              cursorCol: 0,
+              runScene: true,
+              flashMsg: label,
+            });
+          }
+          return;
+        }
         if (!this._drawDrag) return;
         const drag = this._drawDrag;
         this._drawDrag = null;
@@ -2483,12 +3034,22 @@ class BasicTerminalApp {
         }
 
         const inserted = insertPhysicsObjectIntoCode(currentText, obj);
+        this.selectedObjLineIndex = inserted.lineIndex;
         this.applyCodeEditAndSync(inserted.text, {
           cursorRow: inserted.lineIndex,
           cursorCol: 0,
           runScene: true,
           flashMsg: `✦ Ritade ${obj.kind === 'ball' ? 'boll' : (obj.mass === 0 ? 'vägg' : 'låda')} #${inserted.id} på rad ${inserted.lineNum}`,
         });
+      });
+      this.gfxCanvas.addEventListener('dblclick', (e) => {
+        if (this.consoleDrawTool !== 'select') return;
+        const pt = this.canvasPointFromMouseEvent(e);
+        const objects = parsePhysicsObjectsFromCode(this.termEditor.getText());
+        const hit = hitTestPhysicsObjects(objects, pt.x, pt.y);
+        if (hit) {
+          this.openObjectEditorModal(hit.lineIndex);
+        }
       });
     }
 
@@ -2815,8 +3376,152 @@ class BasicTerminalApp {
         if (this.consoleStageEl) this.consoleStageEl.focus();
       });
     }
+    if (this.btnDrawSelect) {
+      this.btnDrawSelect.addEventListener('click', () => this.setConsoleDrawTool('select'));
+    }
     if (this.btnDrawBall) {
       this.btnDrawBall.addEventListener('click', () => this.setConsoleDrawTool('ball'));
+    }
+    if (this.btnInspRotLeft) {
+      this.btnInspRotLeft.addEventListener('click', () => {
+        const sel = this.getSelectedPhysicsObject();
+        if (sel) this.applySelectedObjectPatch({ angle: (sel.angle || 0) - 15 });
+      });
+    }
+    if (this.btnInspRotRight) {
+      this.btnInspRotRight.addEventListener('click', () => {
+        const sel = this.getSelectedPhysicsObject();
+        if (sel) this.applySelectedObjectPatch({ angle: (sel.angle || 0) + 15 });
+      });
+    }
+    if (this.btnInspRotReset) {
+      this.btnInspRotReset.addEventListener('click', () => {
+        this.applySelectedObjectPatch({ angle: 0 });
+      });
+    }
+    if (this.inspAngleInput) {
+      this.inspAngleInput.addEventListener('change', () => {
+        const v = Number(this.inspAngleInput.value);
+        if (Number.isFinite(v)) this.applySelectedObjectPatch({ angle: v });
+      });
+    }
+    if (this.inspXInput) {
+      this.inspXInput.addEventListener('change', () => {
+        const v = Number(this.inspXInput.value);
+        if (Number.isFinite(v)) this.applySelectedObjectPatch({ x: Math.round(v) });
+      });
+    }
+    if (this.inspYInput) {
+      this.inspYInput.addEventListener('change', () => {
+        const v = Number(this.inspYInput.value);
+        if (Number.isFinite(v)) this.applySelectedObjectPatch({ y: Math.round(v) });
+      });
+    }
+    if (this.inspSizeAInput) {
+      this.inspSizeAInput.addEventListener('change', () => {
+        const sel = this.getSelectedPhysicsObject();
+        const v = Math.max(2, Math.round(Number(this.inspSizeAInput.value) || 2));
+        if (!sel) return;
+        this.applySelectedObjectPatch(sel.kind === 'ball' ? { r: v } : { w: v });
+      });
+    }
+    if (this.inspSizeBInput) {
+      this.inspSizeBInput.addEventListener('change', () => {
+        const sel = this.getSelectedPhysicsObject();
+        const v = Math.max(2, Math.round(Number(this.inspSizeBInput.value) || 2));
+        if (!sel || sel.kind === 'ball') return;
+        this.applySelectedObjectPatch({ h: v });
+      });
+    }
+    if (this.btnInspStatic) {
+      this.btnInspStatic.addEventListener('click', () => {
+        const sel = this.getSelectedPhysicsObject();
+        if (sel) this.applySelectedObjectPatch({ mass: sel.isStatic ? 1 : 0 });
+      });
+    }
+    if (this.btnInspToggle) {
+      this.btnInspToggle.addEventListener('click', () => {
+        const sel = this.getSelectedPhysicsObject();
+        if (!sel) return;
+        const res = togglePhysicsObjectInCode(this.termEditor.getText(), sel.lineIndex);
+        this.applyCodeEditAndSync(res.text, {
+          cursorRow: sel.lineIndex,
+          cursorCol: 0,
+          runScene: true,
+          flashMsg: `${res.enabled ? '💡 Tände' : '○ Släckte'} objekt #${sel.id}`,
+        });
+      });
+    }
+    if (this.btnInspModal) {
+      this.btnInspModal.addEventListener('click', () => {
+        const sel = this.getSelectedPhysicsObject();
+        if (sel) this.openObjectEditorModal(sel.lineIndex);
+      });
+    }
+    if (this.btnInspDelete) {
+      this.btnInspDelete.addEventListener('click', () => {
+        this.deleteSelectedObject();
+      });
+    }
+    if (this.btnObjModalClose) {
+      this.btnObjModalClose.addEventListener('click', () => this.closeObjectEditorModal());
+    }
+    if (this.btnObjModalCancel) {
+      this.btnObjModalCancel.addEventListener('click', () => this.closeObjectEditorModal());
+    }
+    if (this.objEditorModalEl) {
+      this.objEditorModalEl.addEventListener('mousedown', (e) => {
+        if (e.target === this.objEditorModalEl) this.closeObjectEditorModal();
+      });
+    }
+    if (this.btnObjModalBall) {
+      this.btnObjModalBall.addEventListener('click', () => {
+        if (!this._objModalState) return;
+        const d = this._objModalState.draft;
+        d.kind = 'ball';
+        if (d.r === undefined || d.r <= 0) d.r = Math.max(4, Math.round(Math.min(d.w || 16, d.h || 16) * 0.5));
+        this.renderObjectEditorModalFields();
+      });
+    }
+    if (this.btnObjModalBox) {
+      this.btnObjModalBox.addEventListener('click', () => {
+        if (!this._objModalState) return;
+        const d = this._objModalState.draft;
+        d.kind = 'box';
+        if (!d.w || !d.h) {
+          d.w = Math.max(8, Math.round((d.r || 8) * 2));
+          d.h = Math.max(8, Math.round((d.r || 8) * 2));
+        }
+        this.renderObjectEditorModalFields();
+      });
+    }
+    if (this.objModalEnabledInput) {
+      this.objModalEnabledInput.addEventListener('change', () => {
+        if (!this._objModalState) return;
+        this._objModalState.draft.enabled = Boolean(this.objModalEnabledInput.checked);
+        this.updateObjectModalPreview();
+      });
+    }
+    if (this.btnObjModalSave) {
+      this.btnObjModalSave.addEventListener('click', () => this.saveObjectEditorModal());
+    }
+    if (this.btnObjModalDelete) {
+      this.btnObjModalDelete.addEventListener('click', () => {
+        const state = this._objModalState;
+        if (!state) return;
+        const id = state.draft.id;
+        const lineIndex = state.lineIndex;
+        this.closeObjectEditorModal();
+        const res = removePhysicsObjectFromCode(this.termEditor.getText(), lineIndex);
+        this.selectedObjLineIndex = -1;
+        this.clearOverlayCanvas();
+        this.applyCodeEditAndSync(res.text, {
+          cursorRow: Math.max(0, lineIndex - 1),
+          cursorCol: 0,
+          runScene: true,
+          flashMsg: `🗑 Tog bort objekt #${id}`,
+        });
+      });
     }
     if (this.btnDrawBox) {
       this.btnDrawBox.addEventListener('click', () => this.setConsoleDrawTool('box'));

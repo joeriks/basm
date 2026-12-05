@@ -100,6 +100,7 @@
         </div>
         <div id="consoleDrawBar" class="console-draw-bar" aria-label="Rita 2D fysikobjekt">
           <button id="btnDrawPlay" class="btn btn-toggle active" type="button" title="Spelläge: tangentbord styr programmet">🎮 Spela</button>
+          <button id="btnDrawSelect" class="btn btn-toggle" type="button" title="Välj, flytta, ändra storlek, rotera eller ta bort 2D-objekt direkt på skärmen">✋ Redigera</button>
           <button id="btnDrawBall" class="btn btn-toggle" type="button" title="Dra på skärmen för att rita en ny fysisk boll (skapar PHYSBALL i koden)">● Boll</button>
           <button id="btnDrawBox" class="btn btn-toggle" type="button" title="Dra på skärmen för att rita en ny rörlig 2D-låda (skapar PHYSBOX i koden)">■ Låda</button>
           <button id="btnDrawWall" class="btn btn-toggle" type="button" title="Dra på skärmen för att rita en fast vägg/plattform (mass=0)">▬ Vägg</button>
@@ -111,6 +112,27 @@
           <div class="crt-overlay" aria-hidden="true"></div>
         </div>
         <div id="consolePalette" class="console-palette" aria-label="16-färgspalett"></div>
+        <div id="consoleInspector" class="console-inspector hidden" aria-label="Redigera valt 2D-objekt">
+          <span id="inspTitle" class="insp-title">Objekt #0</span>
+          <div class="insp-group">
+            <button id="btnInspRotLeft" class="btn btn-mini" type="button" title="Rotera -15 grader moturs">↺ -15°</button>
+            <button id="btnInspRotRight" class="btn btn-mini" type="button" title="Rotera +15 grader medurs">↻ +15°</button>
+            <button id="btnInspRotReset" class="btn btn-mini" type="button" title="Nollställ vinkel (0°)">0°</button>
+            <label class="insp-field" title="Vinkel i grader">Vinkel <input id="inspAngle" type="number" min="-360" max="360" step="5" value="0" />°</label>
+          </div>
+          <div class="insp-group">
+            <label class="insp-field">X <input id="inspX" type="number" min="-50" max="370" step="1" value="0" /></label>
+            <label class="insp-field">Y <input id="inspY" type="number" min="-50" max="250" step="1" value="0" /></label>
+            <label class="insp-field"><span id="inspSizeALabel">B</span> <input id="inspSizeA" type="number" min="2" max="320" step="1" value="20" /></label>
+            <label id="inspSizeBWrap" class="insp-field">H <input id="inspSizeB" type="number" min="2" max="200" step="1" value="20" /></label>
+          </div>
+          <div class="insp-group">
+            <button id="btnInspStatic" class="btn btn-mini" type="button" title="Växla mellan fast vägg (mass=0) och rörlig kropp (mass=1)">Fast</button>
+            <button id="btnInspToggle" class="btn btn-mini" type="button" title="Tänd/släck objektet i koden">På</button>
+            <button id="btnInspModal" class="btn btn-mini btn-accent" type="button" title="Öppna fönster med alla namngivna parametrar och beskrivningar">⚙ Parametrar</button>
+            <button id="btnInspDelete" class="btn btn-mini btn-danger" type="button" title="Ta bort markerat objekt från koden (Delete)">🗑 Ta bort</button>
+          </div>
+        </div>
         <div id="consoleObjectsWrap" class="console-objects-wrap">
           <div class="console-objects-header">
             <span class="console-objects-title">2D-fysikobjekt i kod</span>
@@ -125,8 +147,8 @@
           <span>GCLS</span><span>COLOR fg,bg</span><span>PSET/LINE</span><span>RECT/FRECT</span>
           <span>CIRCLE/FCIRCLE</span><span>ELLIPSE</span><span>ROTPOLY</span><span>GRAD</span>
           <span>CAMERA/CLIP</span><span>SPRDEF/SPRITE</span><span>PBURST/PSTEP/PDRAW</span>
-          <span>PHYSINIT/GRAV/BOUNDS</span><span>PHYSBALL/BOX/ENABLE</span><span>PHYSSPRING/ANCHOR</span>
-          <span>PHYSSTEP/DRAW</span><span>PHYSX/Y/HIT/RAY</span>
+          <span>PHYSINIT/GRAV/BOUNDS</span><span>PHYSBALL/BOX/ENABLE</span><span>PHYSROT/ANG</span>
+          <span>PHYSSPRING/ANCHOR</span><span>PHYSSTEP/DRAW</span><span>PHYSX/Y/HIT/RAY</span>
         </div>
         <pre id="consoleLog" class="console-log"></pre>
       </section>
@@ -214,6 +236,36 @@
     </aside>
 
     <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+
+    <!-- 2D Physics Object Parameter Editor Modal -->
+    <div id="objEditorModal" class="obj-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="objModalTitle">
+      <div class="obj-modal">
+        <div class="obj-modal-header">
+          <div>
+            <h2 id="objModalTitle">Redigera objekt</h2>
+            <p id="objModalSub" class="drawer-sub">Ändringar uppdaterar BASIC-koden direkt</p>
+          </div>
+          <button id="btnObjModalClose" class="btn btn-icon" type="button" aria-label="Stäng">✕</button>
+        </div>
+        <div class="obj-modal-topcontrols">
+          <div class="obj-modal-kind">
+            <button id="btnObjModalBall" class="btn btn-mini btn-toggle" type="button">● Boll (PHYSBALL)</button>
+            <button id="btnObjModalBox" class="btn btn-mini btn-toggle" type="button">■ Låda (PHYSBOX)</button>
+          </div>
+          <label class="obj-modal-enable">
+            <input id="objModalEnabled" type="checkbox" checked />
+            <span>Aktiv / Synlig i scenen</span>
+          </label>
+        </div>
+        <div id="objModalFields" class="obj-modal-fields"></div>
+        <pre id="objModalCodePreview" class="obj-modal-preview"></pre>
+        <div class="obj-modal-footer">
+          <button id="btnObjModalSave" class="btn btn-accent" type="button">▶ Spara &amp; Kör</button>
+          <button id="btnObjModalDelete" class="btn btn-danger" type="button">🗑 Ta bort objekt</button>
+          <button id="btnObjModalCancel" class="btn" type="button">Avbryt</button>
+        </div>
+      </div>
+    </div>
   </div>
   <script type="module" src="./app.js"></script>
 </body>

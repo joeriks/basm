@@ -22,6 +22,7 @@ export class Physics2D {
   r: StaticArray<f64>;
   hw: StaticArray<f64>;
   hh: StaticArray<f64>;
+  angle: StaticArray<f64>;
   mass: StaticArray<f64>;
   invMass: StaticArray<f64>;
   restitution: StaticArray<f64>;
@@ -70,6 +71,7 @@ export class Physics2D {
     this.r = new StaticArray<f64>(PHYS_MAX_BODIES);
     this.hw = new StaticArray<f64>(PHYS_MAX_BODIES);
     this.hh = new StaticArray<f64>(PHYS_MAX_BODIES);
+    this.angle = new StaticArray<f64>(PHYS_MAX_BODIES);
     this.mass = new StaticArray<f64>(PHYS_MAX_BODIES);
     this.invMass = new StaticArray<f64>(PHYS_MAX_BODIES);
     this.restitution = new StaticArray<f64>(PHYS_MAX_BODIES);
@@ -133,6 +135,7 @@ export class Physics2D {
       this.r[i] = 4.0;
       this.hw[i] = 4.0;
       this.hh[i] = 4.0;
+      this.angle[i] = 0.0;
       this.mass[i] = 1.0;
       this.invMass[i] = 1.0;
       this.restitution[i] = 0.7;
@@ -191,7 +194,8 @@ export class Physics2D {
     mass: f64 = 1.0,
     col: i32 = 10,
     bounce: f64 = 0.7,
-    fric: f64 = 0.2
+    fric: f64 = 0.2,
+    angleDeg: f64 = 0.0
   ): void {
     if (!this.validId(id)) return;
     const rad = r < 1.0 ? 1.0 : (r > 160.0 ? 160.0 : r);
@@ -210,6 +214,7 @@ export class Physics2D {
     this.r[id] = rad;
     this.hw[id] = rad;
     this.hh[id] = rad;
+    this.angle[id] = angleDeg * (Math.PI / 180.0);
     this.mass[id] = stat ? 0.0 : mass;
     this.invMass[id] = stat ? 0.0 : 1.0 / mass;
     this.restitution[id] = this.clamp01(bounce);
@@ -229,7 +234,8 @@ export class Physics2D {
     mass: f64 = 0.0,
     col: i32 = 6,
     bounce: f64 = 0.5,
-    fric: f64 = 0.3
+    fric: f64 = 0.3,
+    angleDeg: f64 = 0.0
   ): void {
     if (!this.validId(id)) return;
     const hwv = w * 0.5 < 1.0 ? 1.0 : w * 0.5;
@@ -249,6 +255,7 @@ export class Physics2D {
     this.r[id] = hwv > hhv ? hwv : hhv;
     this.hw[id] = hwv;
     this.hh[id] = hhv;
+    this.angle[id] = angleDeg * (Math.PI / 180.0);
     this.mass[id] = stat ? 0.0 : mass;
     this.invMass[id] = stat ? 0.0 : 1.0 / mass;
     this.restitution[id] = this.clamp01(bounce);
@@ -257,6 +264,15 @@ export class Physics2D {
     this.color[id] = col & 15;
     this.tag[id] = 0;
     this.lastHitId[id] = -1;
+  }
+
+  setAngleDeg(id: i32, deg: f64): void {
+    if (!this.validId(id) || this.active[id] == 0) return;
+    this.angle[id] = deg * (Math.PI / 180.0);
+  }
+
+  getAngleDeg(id: i32): f64 {
+    return this.validId(id) && this.active[id] != 0 ? this.angle[id] * (180.0 / Math.PI) : 0.0;
   }
 
   setEnabled(id: i32, on: bool): void {
@@ -453,27 +469,77 @@ export class Physics2D {
     if (sA == SHAPE_BOX && sB == SHAPE_BOX) {
       const dx = this.x[j] - this.x[i];
       const dy = this.y[j] - this.y[i];
-      const ox = this.hw[i] + this.hw[j] - Math.abs(dx);
-      if (ox <= 0.0) return;
-      const oy = this.hh[i] + this.hh[j] - Math.abs(dy);
-      if (oy <= 0.0) return;
-      if (ox < oy) {
-        const nx = dx < 0.0 ? -1.0 : 1.0;
-        this.recordContact(i, j, nx, 0.0, ox);
-      } else {
-        const ny = dy < 0.0 ? -1.0 : 1.0;
-        this.recordContact(i, j, 0.0, ny, oy);
+      const angA = this.angle[i];
+      const angB = this.angle[j];
+      if (Math.abs(angA) < 0.0001 && Math.abs(angB) < 0.0001) {
+        const ox = this.hw[i] + this.hw[j] - Math.abs(dx);
+        if (ox <= 0.0) return;
+        const oy = this.hh[i] + this.hh[j] - Math.abs(dy);
+        if (oy <= 0.0) return;
+        if (ox < oy) {
+          const nx = dx < 0.0 ? -1.0 : 1.0;
+          this.recordContact(i, j, nx, 0.0, ox);
+        } else {
+          const ny = dy < 0.0 ? -1.0 : 1.0;
+          this.recordContact(i, j, 0.0, ny, oy);
+        }
+        return;
       }
+
+      // 4-axis SAT for Oriented Bounding Boxes (OBB)
+      const cosA = Math.cos(angA);
+      const sinA = Math.sin(angA);
+      const cosB = Math.cos(angB);
+      const sinB = Math.sin(angB);
+      const uAx = cosA, uAy = sinA, vAx = -sinA, vAy = cosA;
+      const uBx = cosB, uBy = sinB, vBx = -sinB, vBy = cosB;
+      const hwA = this.hw[i], hhA = this.hh[i];
+      const hwB = this.hw[j], hhB = this.hh[j];
+
+      let minPen: f64 = 1e9;
+      let bestNx: f64 = 1.0;
+      let bestNy: f64 = 0.0;
+
+      for (let axisIdx = 0; axisIdx < 4; axisIdx++) {
+        let ax: f64 = 0.0;
+        let ay: f64 = 0.0;
+        if (axisIdx == 0) { ax = uAx; ay = uAy; }
+        else if (axisIdx == 1) { ax = vAx; ay = vAy; }
+        else if (axisIdx == 2) { ax = uBx; ay = uBy; }
+        else { ax = vBx; ay = vBy; }
+
+        const projA =
+          hwA * Math.abs(uAx * ax + uAy * ay) +
+          hhA * Math.abs(vAx * ax + vAy * ay);
+        const projB =
+          hwB * Math.abs(uBx * ax + uBy * ay) +
+          hhB * Math.abs(vBx * ax + vBy * ay);
+        const dist = Math.abs(dx * ax + dy * ay);
+        const overlap = projA + projB - dist;
+        if (overlap <= 0.0) return;
+        if (overlap < minPen) {
+          minPen = overlap;
+          const sign = dx * ax + dy * ay < 0.0 ? -1.0 : 1.0;
+          bestNx = ax * sign;
+          bestNy = ay * sign;
+        }
+      }
+      this.recordContact(i, j, bestNx, bestNy, minPen);
       return;
     }
 
-    // Circle vs Box (swap so cIdx is circle, bIdx is box; remember normal direction i -> j)
+    // Circle vs Box (supports oriented boxes via local-frame rotation)
     const cIsI = sA == SHAPE_CIRCLE;
     const cIdx = cIsI ? i : j;
     const bIdx = cIsI ? j : i;
 
-    const relX = this.x[cIdx] - this.x[bIdx];
-    const relY = this.y[cIdx] - this.y[bIdx];
+    const wx = this.x[cIdx] - this.x[bIdx];
+    const wy = this.y[cIdx] - this.y[bIdx];
+    const bAng = this.angle[bIdx];
+    const cosA = Math.cos(bAng);
+    const sinA = Math.sin(bAng);
+    const relX = wx * cosA + wy * sinA;
+    const relY = -wx * sinA + wy * cosA;
     const bhw = this.hw[bIdx];
     const bhh = this.hh[bIdx];
     const cr = this.r[cIdx];
@@ -485,33 +551,35 @@ export class Physics2D {
     let dy = relY - clY;
     const inside = Math.abs(dx) < 0.0001 && Math.abs(dy) < 0.0001;
 
-    let nxCB: f64 = 0.0; // normal from box toward circle
-    let nyCB: f64 = 0.0;
+    let lnx: f64 = 0.0; // local normal from box toward circle
+    let lny: f64 = 0.0;
     let pen: f64 = 0.0;
 
     if (!inside) {
       const d2 = dx * dx + dy * dy;
       if (d2 >= cr * cr) return;
       const d = Math.sqrt(d2);
-      nxCB = dx / d;
-      nyCB = dy / d;
+      lnx = dx / d;
+      lny = dy / d;
       pen = cr - d;
     } else {
       const px = bhw - Math.abs(relX);
       const py = bhh - Math.abs(relY);
       if (px < py) {
-        nxCB = relX < 0.0 ? -1.0 : 1.0;
-        nyCB = 0.0;
+        lnx = relX < 0.0 ? -1.0 : 1.0;
+        lny = 0.0;
         pen = px + cr;
       } else {
-        nxCB = 0.0;
-        nyCB = relY < 0.0 ? -1.0 : 1.0;
+        lnx = 0.0;
+        lny = relY < 0.0 ? -1.0 : 1.0;
         pen = py + cr;
       }
     }
 
-    // recordContact expects normal from i toward j.
-    // If i is circle (cIsI), vector from i (circle) to j (box) is (-nxCB, -nyCB).
+    // Rotate local normal back to world coordinates
+    const nxCB = lnx * cosA - lny * sinA;
+    const nyCB = lnx * sinA + lny * cosA;
+
     if (cIsI) {
       this.recordContact(i, j, -nxCB, -nyCB, pen);
     } else {
@@ -606,8 +674,20 @@ export class Physics2D {
       if (this.hasBounds) {
         for (let i = 0; i < PHYS_MAX_BODIES; i++) {
           if (this.active[i] == 0 || this.enabled[i] == 0 || this.isStatic[i] != 0) continue;
-          const ex = this.shape[i] == SHAPE_CIRCLE ? this.r[i] : this.hw[i];
-          const ey = this.shape[i] == SHAPE_CIRCLE ? this.r[i] : this.hh[i];
+          let ex: f64 = this.r[i];
+          let ey: f64 = this.r[i];
+          if (this.shape[i] != SHAPE_CIRCLE) {
+            const ang = this.angle[i];
+            if (Math.abs(ang) < 0.0001) {
+              ex = this.hw[i];
+              ey = this.hh[i];
+            } else {
+              const ca = Math.abs(Math.cos(ang));
+              const sa = Math.abs(Math.sin(ang));
+              ex = this.hw[i] * ca + this.hh[i] * sa;
+              ey = this.hw[i] * sa + this.hh[i] * ca;
+            }
+          }
           const e =
             this.restitution[i] < this.boundsBounce
               ? this.restitution[i]
@@ -703,14 +783,48 @@ export class Physics2D {
         if (outlineCol >= 0) {
           gfx.circle(cx, cy, rr, outlineCol & 15);
         }
+        if (Math.abs(this.angle[i]) > 0.0001) {
+          const sx = cx + <i32>Math.round(Math.cos(this.angle[i]) * this.r[i]);
+          const sy = cy + <i32>Math.round(Math.sin(this.angle[i]) * this.r[i]);
+          gfx.line(cx, cy, sx, sy, outlineCol >= 0 ? outlineCol & 15 : 7);
+        }
       } else {
-        const x0 = <i32>Math.round(this.x[i] - this.hw[i]);
-        const y0 = <i32>Math.round(this.y[i] - this.hh[i]);
-        const bw = <i32>Math.round(this.hw[i] * 2.0);
-        const bh = <i32>Math.round(this.hh[i] * 2.0);
-        gfx.fillRect(x0, y0, bw, bh, col);
-        if (outlineCol >= 0) {
-          gfx.rect(x0, y0, bw, bh, outlineCol & 15);
+        const ang = this.angle[i];
+        if (Math.abs(ang) <= 0.0001) {
+          const x0 = <i32>Math.round(this.x[i] - this.hw[i]);
+          const y0 = <i32>Math.round(this.y[i] - this.hh[i]);
+          const bw = <i32>Math.round(this.hw[i] * 2.0);
+          const bh = <i32>Math.round(this.hh[i] * 2.0);
+          gfx.fillRect(x0, y0, bw, bh, col);
+          if (outlineCol >= 0) {
+            gfx.rect(x0, y0, bw, bh, outlineCol & 15);
+          }
+        } else {
+          const ca = Math.cos(ang);
+          const sa = Math.sin(ang);
+          const hwx = this.hw[i] * ca;
+          const hwy = this.hw[i] * sa;
+          const hhx = -this.hh[i] * sa;
+          const hhy = this.hh[i] * ca;
+          const cx = this.x[i];
+          const cy = this.y[i];
+          const x0 = <i32>Math.round(cx - hwx - hhx);
+          const y0 = <i32>Math.round(cy - hwy - hhy);
+          const x1 = <i32>Math.round(cx + hwx - hhx);
+          const y1 = <i32>Math.round(cy + hwy - hhy);
+          const x2 = <i32>Math.round(cx + hwx + hhx);
+          const y2 = <i32>Math.round(cy + hwy + hhy);
+          const x3 = <i32>Math.round(cx - hwx + hhx);
+          const y3 = <i32>Math.round(cy - hwy + hhy);
+          gfx.fillTri(x0, y0, x1, y1, x2, y2, col);
+          gfx.fillTri(x0, y0, x2, y2, x3, y3, col);
+          if (outlineCol >= 0) {
+            const oc = outlineCol & 15;
+            gfx.line(x0, y0, x1, y1, oc);
+            gfx.line(x1, y1, x2, y2, oc);
+            gfx.line(x2, y2, x3, y3, oc);
+            gfx.line(x3, y3, x0, y0, oc);
+          }
         }
       }
     }
@@ -747,19 +861,29 @@ export class Physics2D {
           bestId = i;
         }
       } else {
-        const minBx = this.x[i] - this.hw[i];
-        const maxBx = this.x[i] + this.hw[i];
-        const minBy = this.y[i] - this.hh[i];
-        const maxBy = this.y[i] + this.hh[i];
+        const ang = this.angle[i];
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const wx0 = x0 - this.x[i];
+        const wy0 = y0 - this.y[i];
+        const lx0 = wx0 * ca + wy0 * sa;
+        const ly0 = -wx0 * sa + wy0 * ca;
+        const ldx = dx * ca + dy * sa;
+        const ldy = -dx * sa + dy * ca;
+
+        const minBx = -this.hw[i];
+        const maxBx = this.hw[i];
+        const minBy = -this.hh[i];
+        const maxBy = this.hh[i];
         let tmin: f64 = 0.0;
         let tmax: f64 = 1.0;
 
-        if (Math.abs(dx) < 1e-9) {
-          if (x0 < minBx || x0 > maxBx) continue;
+        if (Math.abs(ldx) < 1e-9) {
+          if (lx0 < minBx || lx0 > maxBx) continue;
         } else {
-          const invDx = 1.0 / dx;
-          let t1 = (minBx - x0) * invDx;
-          let t2 = (maxBx - x0) * invDx;
+          const invDx = 1.0 / ldx;
+          let t1 = (minBx - lx0) * invDx;
+          let t2 = (maxBx - lx0) * invDx;
           if (t1 > t2) {
             const tmp = t1;
             t1 = t2;
@@ -770,12 +894,12 @@ export class Physics2D {
           if (tmin > tmax) continue;
         }
 
-        if (Math.abs(dy) < 1e-9) {
-          if (y0 < minBy || y0 > maxBy) continue;
+        if (Math.abs(ldy) < 1e-9) {
+          if (ly0 < minBy || ly0 > maxBy) continue;
         } else {
-          const invDy = 1.0 / dy;
-          let t1 = (minBy - y0) * invDy;
-          let t2 = (maxBy - y0) * invDy;
+          const invDy = 1.0 / ldy;
+          let t1 = (minBy - ly0) * invDy;
+          let t2 = (maxBy - ly0) * invDy;
           if (t1 > t2) {
             const tmp = t1;
             t1 = t2;

@@ -1967,6 +1967,9 @@ export class BasicVM {
     if (name == "RAYDIST" && !this.numArrays.has("RAYDIST")) {
       return Value.fromNum(this.phys.lastRayDist);
     }
+    if (name == "PHYSANG" && !this.numArrays.has("PHYSANG")) {
+      return Value.fromNum(this.phys.getAngleDeg(<i32>Math.trunc(a0)));
+    }
     if (name == "FRE") return Value.fromNum(65536.0);
     if (name == "TIME" || name == "TIM") return Value.fromNum(Math.floor(hostTimeMs() / 1000.0) % 86400.0);
     if (name == "LEN") return Value.fromNum(<f64>s0.length);
@@ -3091,7 +3094,7 @@ export class BasicVM {
       return true;
     }
     if (cmd == "PHYSBALL") {
-      const args = this.parseGfxArgs(toks, p, end, lineIdx, 8);
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 9);
       const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
       const x = args.length >= 2 ? args[1].num : 160.0;
       const y = args.length >= 3 ? args[2].num : 100.0;
@@ -3100,11 +3103,12 @@ export class BasicVM {
       const col = args.length >= 6 ? <i32>Math.trunc(args[5].num) : 10;
       const bounce = args.length >= 7 ? args[6].num : 0.7;
       const fric = args.length >= 8 ? args[7].num : 0.2;
-      this.phys.setBall(id, x, y, r, mass, col, bounce, fric);
+      const angDeg = args.length >= 9 ? args[8].num : 0.0;
+      this.phys.setBall(id, x, y, r, mass, col, bounce, fric, angDeg);
       return true;
     }
     if (cmd == "PHYSBOX") {
-      const args = this.parseGfxArgs(toks, p, end, lineIdx, 9);
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 10);
       const id = args.length >= 1 ? <i32>Math.trunc(args[0].num) : 0;
       const x = args.length >= 2 ? args[1].num : 160.0;
       const y = args.length >= 3 ? args[2].num : 100.0;
@@ -3114,7 +3118,15 @@ export class BasicVM {
       const col = args.length >= 7 ? <i32>Math.trunc(args[6].num) : 6;
       const bounce = args.length >= 8 ? args[7].num : 0.5;
       const fric = args.length >= 9 ? args[8].num : 0.3;
-      this.phys.setBox(id, x, y, w, h, mass, col, bounce, fric);
+      const angDeg = args.length >= 10 ? args[9].num : 0.0;
+      this.phys.setBox(id, x, y, w, h, mass, col, bounce, fric, angDeg);
+      return true;
+    }
+    if (cmd == "PHYSROT") {
+      const args = this.parseGfxArgs(toks, p, end, lineIdx, 2);
+      if (args.length >= 2) {
+        this.phys.setAngleDeg(<i32>Math.trunc(args[0].num), args[1].num);
+      }
       return true;
     }
     if (cmd == "PHYSENABLE") {
