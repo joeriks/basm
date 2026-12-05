@@ -288,6 +288,8 @@ class BasicTerminalApp {
     this.objModalTitleEl = document.getElementById('objModalTitle');
     this.objModalSubEl = document.getElementById('objModalSub');
     this.btnObjModalClose = document.getElementById('btnObjModalClose');
+    this.btnObjModalInfo = document.getElementById('btnObjModalInfo');
+    this.objModalShowInfo = localStorage.getItem('basic_obj_modal_info') === 'on';
     this.btnObjModalBall = document.getElementById('btnObjModalBall');
     this.btnObjModalBox = document.getElementById('btnObjModalBox');
     this.objModalEnabledInput = document.getElementById('objModalEnabled');
@@ -759,6 +761,29 @@ class BasicTerminalApp {
     return `${verb}: ${state.cmd}${idTxt} (${rowLabel})`;
   }
 
+  setObjModalShowInfo(show, persist = true) {
+    this.objModalShowInfo = Boolean(show);
+    if (persist) {
+      localStorage.setItem('basic_obj_modal_info', this.objModalShowInfo ? 'on' : 'off');
+    }
+    if (this.objEditorModalEl) {
+      this.objEditorModalEl.classList.toggle('show-info', this.objModalShowInfo);
+    }
+    if (this.btnObjModalInfo) {
+      this.btnObjModalInfo.classList.toggle('active', this.objModalShowInfo);
+      this.btnObjModalInfo.setAttribute('aria-pressed', String(this.objModalShowInfo));
+    }
+    if (this.objModalFieldsEl) {
+      const colBtn = this.objModalFieldsEl.querySelector('.obj-cols-info-toggle');
+      if (colBtn) {
+        colBtn.textContent = this.objModalShowInfo ? 'Info ▾' : '+ Info';
+        colBtn.title = this.objModalShowInfo
+          ? 'Dölj infokolumnen för kompaktare vy'
+          : 'Klicka för att visa infokolumnen';
+      }
+    }
+  }
+
   renderObjectEditorModalFields() {
     const state = this._objModalState;
     if (!state || !this.objModalFieldsEl) return;
@@ -766,6 +791,10 @@ class BasicTerminalApp {
     const isPhysObj = cmd === 'PHYSBALL' || cmd === 'PHYSBOX';
     const isInfoOnly = Boolean(schema.infoOnly);
 
+    if (this.objEditorModalEl) {
+      this.objEditorModalEl.classList.toggle('is-info-only', isInfoOnly || schema.params.length === 0);
+      this.objEditorModalEl.classList.toggle('show-info', this.objModalShowInfo);
+    }
     if (this.objModalTitleEl) {
       this.objModalTitleEl.textContent = this._formatModalTitle(state);
     }
@@ -842,18 +871,40 @@ class BasicTerminalApp {
       frag.appendChild(infoBox);
     }
 
+    if (schema.params.length > 0) {
+      const colHdr = document.createElement('div');
+      colHdr.className = 'obj-modal-cols-header';
+      const cName = document.createElement('span');
+      cName.textContent = 'Egenskap';
+      const cValWrap = document.createElement('div');
+      cValWrap.className = 'obj-cols-val-wrap';
+      const cVal = document.createElement('span');
+      cVal.textContent = 'Värde';
+      const colInfoBtn = document.createElement('button');
+      colInfoBtn.type = 'button';
+      colInfoBtn.className = 'obj-cols-info-toggle';
+      colInfoBtn.textContent = this.objModalShowInfo ? 'Info ▾' : '+ Info';
+      colInfoBtn.title = this.objModalShowInfo
+        ? 'Dölj infokolumnen för kompaktare vy'
+        : 'Klicka för att visa infokolumnen';
+      colInfoBtn.addEventListener('click', () => {
+        this.setObjModalShowInfo(!this.objModalShowInfo, true);
+      });
+      cValWrap.appendChild(cVal);
+      cValWrap.appendChild(colInfoBtn);
+      colHdr.appendChild(cName);
+      colHdr.appendChild(cValWrap);
+      frag.appendChild(colHdr);
+    }
+
     for (const field of schema.params) {
       const row = document.createElement('div');
       row.className = 'obj-modal-row';
+      row.title = field.desc || '';
 
-      const meta = document.createElement('div');
-      meta.className = 'obj-modal-meta';
       const lbl = document.createElement('label');
+      lbl.className = 'obj-modal-label';
       lbl.textContent = field.label;
-      const small = document.createElement('small');
-      small.textContent = field.desc;
-      meta.appendChild(lbl);
-      meta.appendChild(small);
 
       const ctrl = document.createElement('div');
       ctrl.className = 'obj-modal-ctrl';
@@ -976,8 +1027,13 @@ class BasicTerminalApp {
         ctrl.appendChild(toggleBoolBtn);
       }
 
-      row.appendChild(meta);
+      const descDiv = document.createElement('div');
+      descDiv.className = 'obj-modal-desc';
+      descDiv.textContent = field.desc || '';
+
+      row.appendChild(lbl);
       row.appendChild(ctrl);
+      row.appendChild(descDiv);
       frag.appendChild(row);
     }
 
@@ -1464,6 +1520,7 @@ class BasicTerminalApp {
     this.setAutocompleteEnabled(this.autocompleteEnabled);
     this.applySplitPercent(this.splitLeftPct, false);
     this.applyFilesPercent(this.filesLeftPct, false);
+    this.setObjModalShowInfo(this.objModalShowInfo, false);
     this.setEditorHotReload(this.editorHotReload, false);
     this.setFontSize(this.fontSize);
   }
@@ -4896,6 +4953,11 @@ class BasicTerminalApp {
     }
     if (this.btnDrawBall) {
       this.btnDrawBall.addEventListener('click', () => this.setConsoleDrawTool('ball'));
+    }
+    if (this.btnObjModalInfo) {
+      this.btnObjModalInfo.addEventListener('click', () => {
+        this.setObjModalShowInfo(!this.objModalShowInfo, true);
+      });
     }
     if (this.btnObjModalClose) {
       this.btnObjModalClose.addEventListener('click', () => this.closeObjectEditorModal());
